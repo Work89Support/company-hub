@@ -26,11 +26,9 @@ assert.match(source,/gp-delete-job-button[^`]+ลบการ์ดงาน/,'c
 assert.match(source,/closeButton\.title='ปิดหน้าต่าง'/,'the X control is explicitly labelled as close only');
 assert.match(source,/type='final'/,'new delivery links are always Final');
 assert.match(source,/GF\.freshness=GF\.freshness\|\|'current'/,'current work is the default graphic view');
-assert.match(source,/job\.status==='done'.*Date\.now\(\)-updated<=30\*86400000\?'current':'history'/s,'recently completed cards remain visible in the done column');
 assert.match(source,/งานปัจจุบันและเพิ่งเสร็จ/,'the current-work filter explains that recent completions remain visible');
 assert.match(source,/เสร็จเกิน 30 วัน/,'older completed work has a clear history filter');
 assert.match(source,/jobFreshness\(job\)!=='stale'/,'stale open imports are excluded from dashboard totals');
-assert.match(source,/if\(job\.source!=='Trello'\)return'current'/,'native Company Hub work is never auto-archived by age');
 assert.match(source,/updateGraphicAssignees/);
 assert.match(source,/gpFilterAssigneeSelect/,'graphic assignment includes name/email search');
 assert.match(source,/placeholder="พิมพ์ชื่อหรืออีเมล"/,'graphic assignment search is visible');
@@ -42,8 +40,8 @@ assert.match(source,/brief=gpNormalizeBriefInput\(val\('gbBrief'\)\)/,'graphic b
 assert.match(source,/function gpNormalizeBriefInput\(value\).*replace\(\/\\r\\n\?\/g,'\\n'\)/,'brief line endings are normalized without collapsing newlines');
 assert.match(source,/briefValue\.innerHTML=gpBriefHtml\(job\.brief\)/,'graphic detail preserves line breaks while rendering safe links');
 assert.match(source,/text\.replace\(\/\\s\+\(\?=\(\?:\\d\+\[\.\)\]\|\[-•\]\)/,'legacy numbered lists are restored conservatively for display');
-assert.match(html,/graphic-production-v2\.js\?v=20261127-graphic-sender-groups-1/,'graphic sender groups release is cache-busted');
-assert.match(html,/core-app-views\.js\?v=20261122-move-without-final-1/,'legacy-card completion fix is cache-busted');
+assert.match(html,/graphic-production-v2\.js\?v=20261201-graphic-final-activity-1/,'graphic filter release is cache-busted');
+assert.match(html,/core-app-views\.js\?v=20261201-graphic-final-activity-1/,'shared graphic filter is cache-busted');
 assert.match(html,/department-workflows\.css\?v=20261122-graphic-font-desktop-1/,'desktop graphic typography release is cache-busted');
 const shell=fs.readFileSync(new URL('../prototype/core-app-shell.js',import.meta.url),'utf8');
 const entryWizard=fs.readFileSync(new URL('../prototype/entry-wizard.js',import.meta.url),'utf8');
@@ -112,3 +110,25 @@ assert.equal(rows[0].parentElement.id,'files','references remain outside submiss
 assert.equal(rows[3].querySelector('a').href,'https://example.com/A2','moving a row preserves its link');
 assert.equal(document.querySelector('.gp-final-groups').nextElementSibling.id,'add-link','the form stays after the grouped rows');
 assert.match(source,/groupGraphicFinalFiles\(rows,files\);/,'the card detail renders grouped final links');
+
+const freshnessHelper=views.slice(views.indexOf('function gpFreshness('),views.indexOf('function gpJobPeople('));
+const cutoffTestDate=Date.parse('2026-12-01T10:00:00Z');
+const old='2026-10-31T17:21:47Z';
+const recent='2026-12-01T02:00:00Z';
+const staleCard={id:'aston4',source:'Trello',status:'doing',trello_last_activity_at:old};
+const final={job_id:staleCard.id,file_type:'final',source_id:null,created_at:recent};
+function freshness(job,files=[]){
+  const clock=class extends Date{static now(){return cutoffTestDate;}};
+  const sandbox=vm.createContext({Date:clock,GRAPHIC_FILES:files,job});
+  return vm.runInContext(freshnessHelper+';gpFreshness(job);',sandbox);
+}
+assert.equal(freshness(staleCard),'stale');
+assert.equal(freshness(staleCard,[final]),'current');
+assert.equal(freshness(staleCard,[{...final,job_id:'other'}]),'stale');
+assert.equal(freshness(staleCard,[{...final,file_type:'reference'}]),'stale');
+assert.equal(freshness(staleCard,[{...final,source_id:'imported-attachment'}]),'stale');
+assert.equal(freshness(staleCard,[{...final,created_at:old}]),'stale');
+assert.equal(freshness({...staleCard,status:'done',completed_at:old},[final]),'history');
+assert.equal(freshness({...staleCard,status:'done',completed_at:recent}),'current');
+assert.equal(freshness({...staleCard,trello_last_activity_at:recent}),'current');
+assert.match(source,/const jobFreshness=gpFreshness;/,'board and dashboard share the same classification');
