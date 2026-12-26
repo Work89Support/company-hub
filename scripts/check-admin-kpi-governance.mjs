@@ -50,7 +50,7 @@ assert.match(frontend,/adminKpiSetView\('monitor'\)/,'KPI page must expose monit
 assert.match(frontend,/kpi_evaluation_audit/,'KPI monitoring must read the protected audit trail');
 assert.match(frontend,/#main:not\(\.admin-kpi-evidence-view\):not\(\.admin-kpi-monitor-view\)>\.admin-kpi-legacy/,'legacy KPI sections must be hidden in the default focused view');
 assert.match(frontend,/\^https\?:\\\/\\\/\\S\+\$/i,'evidence URL validation must exist in UI');
-assert.match(index,/kpi-admin-evaluation\.js\?v=20261226-admin-kpi-history-1/,'KPI module must be loaded by production page');
+assert.match(index,/kpi-admin-evaluation\.js\?v=20261226-admin-kpi-rounds-1/,'KPI module must be loaded by production page');
 
 const ui = vm.createContext({
  RENDER:{kpi(){}},
@@ -93,6 +93,23 @@ assert.deepEqual(history,{
  draftGood:false,
 },'KPI history keeps scores, scorecards and approved ranges separate');
 
+const rounds=JSON.parse(vm.runInContext(`
+ ADMIN_KPI_STATE.scorecards=[{code:'staff',position_group:'staff'},{code:'lead',position_group:'lead'}];
+ const people=[{id:'a',position_title:'หัวหน้า'},{id:'b',position_title:'พนักงาน'},{id:'c',position_title:'พนักงาน'}];
+ const existing=[
+  {id:'staff-old',evaluatee_id:'a',period_start:'2026-10-01',scorecard_code:'staff',status:'locked'},
+  {id:'lead-old',evaluatee_id:'a',period_start:'2026-10-01',scorecard_code:'lead',status:'approved'},
+  {id:'draft',evaluatee_id:'b',period_start:'2026-10-01',scorecard_code:'staff',status:'draft'},
+  {id:'voided',evaluatee_id:'c',period_start:'2026-10-01',scorecard_code:'staff',status:'voided'},
+ ];
+ const assignment=[{evaluatee_id:'a',scorecard_code:'staff',effective_from:'2026-10-01',effective_to:'2026-10-31'}];
+ const summary=(month,assignments)=>adminKpiRoundPlans(month,people,existing,assignments).map(p=>[p.state,p.target?.id||null,p.active.length,p.voided.length]);
+ const changedCard=adminKpiRoundPlans('2026-10',[{id:'b',position_title:'หัวหน้า'}],existing,[])[0];
+ JSON.stringify({oct:summary('2026-10',assignment),nov:summary('2026-11',assignment),other:changedCard.state});
+`,ui));
+assert.deepEqual(rounds,{oct:[['done','staff-old',2,0],['draft','draft',1,0],['not_started',null,0,1]],
+ nov:[['not_started',null,0,0],['not_started',null,0,0],['not_started',null,0,0]],other:'other'});
+
 const ids={staff:'00000000-0000-4000-8000-000000000001',evaluator:'00000000-0000-4000-8000-000000000002',reviewer:'00000000-0000-4000-8000-000000000003',admin:'00000000-0000-4000-8000-000000000004'};
 await db.exec(`insert into profiles(id,email,display_name,role,department_code,position_title) values
  ('${ids.staff}','staff@example.test','Staff','staff','ADMIN','พนักงาน Admin'),
@@ -105,6 +122,8 @@ await db.query("select set_admin_kpi_assignment($1,$2,$3,'ADMIN-STAFF-2026','202
 const evaluation=(await db.query("select x.* from start_admin_kpi_evaluation($1,'2026-10-01') x",[ids.staff])).rows[0];
 assert.equal(evaluation.evaluator_id,ids.evaluator,'an admin starting a round must preserve the assigned evaluator');
 assert.equal(evaluation.reviewer_id,ids.reviewer);
+const reopened=(await db.query("select x.id from start_admin_kpi_evaluation($1,'2026-10-01') x",[ids.staff])).rows[0];
+assert.equal(reopened.id,evaluation.id,'opening the same employee, month and scorecard must return the existing evaluation');
 await assert.rejects(()=>db.query("select set_admin_kpi_assignment($1,$2,$1,'ADMIN-STAFF-2026','2026-11-01')",[ids.staff,ids.evaluator]),'reviewer cannot be the evaluatee');
 
 const items=(await db.query("select id,max_score from kpi_scorecard_items where scorecard_code='ADMIN-STAFF-2026' order by sort_order")).rows;
