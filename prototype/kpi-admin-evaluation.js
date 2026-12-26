@@ -3,6 +3,8 @@ const ADMIN_KPI_STATE={loaded:false,loading:false,error:'',scorecards:[],items:[
 const ADMIN_KPI_STATUS={draft:'ร่าง',returned:'ส่งกลับแก้ไข',submitted:'รอตรวจรับ',approved:'รับรองแล้ว',locked:'ล็อกรอบ',voided:'เป็นโมฆะ'};
 let ADMIN_KPI_VIEW='admin';
 let ADMIN_KPI_TEAM='all';
+let ADMIN_KPI_PERIOD='';
+let ADMIN_KPI_CARD='all';
 const ADMIN_KPI_TEAMS=['X1','X5','X8'];
 
 function adminKpiRelevant(){return !!ACCESS_PROFILE&&(canAdminAccess()||canViewDept('ADMIN')||ACCESS_PROFILE.department_code==='KPI');}
@@ -61,7 +63,7 @@ function adminKpiSetView(view){ADMIN_KPI_VIEW=['admin','evidence','monitor'].inc
 
 function adminKpiMonitorHTML(){
  const evaluations=ADMIN_KPI_STATE.evaluations,counts=status=>evaluations.filter(e=>e.status===status).length,approved=evaluations.filter(e=>e.status==='approved'&&e.total_score!=null),average=approved.length?(approved.reduce((n,e)=>n+Number(e.total_score),0)/approved.length).toFixed(1):'—';
- const events={created:'เปิดรอบประเมิน',draft_saved:'บันทึกร่าง',submitted:'ส่งตรวจ',returned:'ส่งกลับแก้ไข',approved:'รับรองผล',voided:'ทำผลเป็นโมฆะ'};
+ const events={created:'เปิดรอบประเมิน',draft_saved:'บันทึกร่าง',submitted:'ส่งตรวจ',returned:'ส่งกลับแก้ไข',approved:'รับรองผล',voided:'ทำผลเป็นโมฆะ',historical_source_detail_import:'นำเข้าเกณฑ์และคะแนนย่อยจาก Excel'};
  const recent=[...ADMIN_KPI_STATE.audit].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,8);
  return `<section class="admin-kpi-monitor"><section class="admin-kpi-monitor-hero"><div><span class="admin-kpi-eyebrow">MONITORING & AUDIT</span><h2>เห็นงานที่ต้องทำต่อ และตรวจสอบย้อนหลังได้</h2><p>สรุปตามข้อมูลที่ผู้ใช้มีสิทธิ์เห็นในระบบ</p></div><div><b>${average}</b><span>คะแนนเฉลี่ยที่รับรองแล้ว</span></div></section><section class="admin-kpi-monitor-stats"><article><span>ร่าง</span><b>${counts('draft')}</b><small>ผู้ประเมินกำลังกรอก</small></article><article class="warn"><span>ส่งกลับแก้ไข</span><b>${counts('returned')}</b><small>ต้องเติมข้อมูลหรือหลักฐาน</small></article><article class="info"><span>รอตรวจรับ</span><b>${counts('submitted')}</b><small>ผู้ตรวจรับต้องดำเนินการ</small></article><article class="ok"><span>รับรองแล้ว</span><b>${counts('approved')}</b><small>พร้อมใช้ในรายงาน</small></article></section><section class="card pad admin-kpi-audit"><div class="admin-kpi-section-head"><div><span class="admin-kpi-eyebrow">AUDIT LOG</span><h3>เหตุการณ์ล่าสุด</h3></div><span>${recent.length} รายการล่าสุด</span></div>${recent.length?`<div class="admin-kpi-audit-list">${recent.map(row=>`<article><i></i><div><b>${esc(events[row.event_type]||row.event_type)}</b><span>${esc(adminKpiName(row.actor_id))}</span></div><time>${esc(new Date(row.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'medium',timeStyle:'short'}))}</time></article>`).join('')}</div>`:'<div class="admin-kpi-empty"><b>ยังไม่มีประวัติในขอบเขตที่คุณมีสิทธิ์เห็น</b><span>เมื่อเปิดรอบ บันทึก ส่งตรวจ หรือรับรอง ระบบจะแสดงเหตุการณ์ที่นี่</span></div>'}</section></section>`;
 }
@@ -74,7 +76,7 @@ function adminKpiRender(){
  if(!ADMIN_KPI_STATE.loaded){root.innerHTML='<section class="card pad"><h2>KPI Admin ตามตำแหน่ง</h2><p>กำลังเตรียมข้อมูล…</p></section>';main.prepend(root);loadAdminKpi();return;}
  const current=ACCESS_PROFILE.department_code==='ADMIN'?adminKpiCardFor():null,own=ADMIN_KPI_STATE.evaluations.filter(e=>e.evaluatee_id===ACCESS_PROFILE.id),accessible=ADMIN_KPI_STATE.evaluations.filter(e=>e.evaluatee_id!==ACCESS_PROFILE.id),cards=[...ADMIN_KPI_STATE.scorecards].sort((a,b)=>['staff','lead','management'].indexOf(a.position_group)-['staff','lead','management'].indexOf(b.position_group));
  const profileLine=current?`ชุดของคุณ: <b>${esc(current.name)}</b>`:'มุมมองผู้ดูแล · เลือกพนักงาน Admin เพื่อเริ่มรอบประเมิน';
- root.innerHTML=`${adminKpiTabsHTML()}<div class="admin-kpi-body">${adminKpiPolicyHTML()}<section class="admin-kpi-hero"><div><span class="admin-kpi-eyebrow">KPI CONTROL CENTER · ADMIN</span><h2>ประเมินง่าย เห็นหลักฐานชัด และตรวจสอบย้อนหลังได้</h2><p>${profileLine} · รอบรายเดือน · คะแนนเต็ม 100</p></div><div class="admin-kpi-grade"><b>A</b><span>90–100</span><b>B</b><span>80–89</span><b>C</b><span>70–79</span><b>D</b><span>&lt; 70</span></div></section><section class="admin-kpi-summary"><div><b>3</b><span>ชุดตามตำแหน่ง</span></div><div><b>82</b><span>ตัวชี้วัดทั้งหมด</span></div><div><b>100</b><span>คะแนนเต็มทุกชุด</span></div><div><b>รายเดือน</b><span>รอบการประเมิน</span></div></section>${adminKpiFlowHTML()}<section class="admin-kpi-cards">${cards.map(s=>`<article class="card"><span>${esc(s.position_group==='staff'?'พนักงาน':s.position_group==='lead'?'รอง / ผู้ช่วยหัวหน้า / หัวหน้า':'บริหารแอดมิน')}</span><h3>${esc(s.name)}</h3><strong>${adminKpiItems(s.code).length} ตัวชี้วัด</strong><small>${adminKpiTotal(s.code)} คะแนน · เริ่ม ${esc(s.effective_from)}</small></article>`).join('')}</section>${adminKpiCanStart()?adminKpiStartHTML():''}${adminKpiCanConfigure()?'<button class="tbtn admin-kpi-config" onclick="openAdminKpiAssignment()">⚙ กำหนดสายผู้ประเมิน</button>':''}${adminKpiEvaluationList('ผลประเมินของฉัน',own)}${adminKpiEvaluationList('รายการที่รับผิดชอบ / ตรวจรับ',accessible)}</div>${adminKpiMonitorHTML()}`;
+ root.innerHTML=`${adminKpiTabsHTML()}<div class="admin-kpi-body">${adminKpiEvaluationList('ผลประเมินของฉัน',own)}${adminKpiEvaluationList('รายการที่รับผิดชอบ / ตรวจรับ',accessible)}${adminKpiCanConfigure()?'<button class="tbtn admin-kpi-config" onclick="openAdminKpiAssignment()">⚙ กำหนดสายผู้ประเมิน</button>':''}${adminKpiCanStart()?adminKpiStartHTML():''}${adminKpiPolicyHTML()}<section class="admin-kpi-hero"><div><span class="admin-kpi-eyebrow">KPI CONTROL CENTER · ADMIN</span><h2>ประเมินง่าย เห็นหลักฐานชัด และตรวจสอบย้อนหลังได้</h2><p>${profileLine} · รอบรายเดือน · คะแนนเต็ม 100</p></div><div class="admin-kpi-grade"><b>A</b><span>90–100</span><b>B</b><span>80–89</span><b>C</b><span>70–79</span><b>D</b><span>&lt; 70</span></div></section><section class="admin-kpi-summary"><div><b>3</b><span>ชุดตามตำแหน่ง</span></div><div><b>82</b><span>ตัวชี้วัดทั้งหมด</span></div><div><b>100</b><span>คะแนนเต็มทุกชุด</span></div><div><b>รายเดือน</b><span>รอบการประเมิน</span></div></section>${adminKpiFlowHTML()}<section class="admin-kpi-cards">${cards.map(s=>`<article class="card"><span>${esc(s.position_group==='staff'?'พนักงาน':s.position_group==='lead'?'รอง / ผู้ช่วยหัวหน้า / หัวหน้า':'บริหารแอดมิน')}</span><h3>${esc(s.name)}</h3><strong>${adminKpiItems(s.code).length} ตัวชี้วัด</strong><small>${adminKpiTotal(s.code)} คะแนน · เริ่ม ${esc(s.effective_from)}</small></article>`).join('')}</section></div>${adminKpiMonitorHTML()}`;
  const anchor=document.getElementById('kpi-work-report');anchor?main.insertBefore(root,anchor):main.append(root);adminKpiArrangeLegacy();
 }
 
@@ -82,16 +84,123 @@ function adminKpiStartHTML(){
  const people=TASK_PROFILES.filter(p=>p.active&&p.department_code==='ADMIN');
  return `<section class="card pad admin-kpi-start"><h3>เริ่มหรือเปิดผลประเมินรายเดือน</h3><label>ผู้รับการประเมิน<select class="fin" id="admin-kpi-person"><option value="">เลือกพนักงาน Admin</option>${people.map(p=>`<option value="${p.id}">${esc(p.display_name||p.email)} · ${esc(p.position_title||'ยังไม่ระบุตำแหน่ง')}</option>`).join('')}</select></label><label>เดือน<input class="fin" id="admin-kpi-month" type="month" value="${bangkokTodayISO().slice(0,7)}"></label><button class="tbtn primary" onclick="startAdminKpiEvaluation()">เปิดแบบประเมิน</button></section>`;
 }
-function adminKpiSetTeam(team){ADMIN_KPI_TEAM=team==='all'||ADMIN_KPI_TEAMS.includes(team)?team:'all';adminKpiRender();document.querySelector('.admin-kpi-team-filter')?.scrollIntoView({behavior:'smooth',block:'nearest'});}
+function adminKpiMonthLabel(month){
+ return new Intl.DateTimeFormat('th-TH',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'));
+}
+function adminKpiRoundTeam(e){
+ const source=e.period_start==='2026-10-01'&&e.status==='locked'
+  ? String(e.evaluator_note||'').match(/รายละเอียดจากไฟล์ KPI ADMIN ประจำเดือน ตุลาคม\.xlsx\n[^\n]* · กะ (X1|X5|X8)(?=\n|$)/)
+  : null;
+ return source?.[1]||adminKpiTeam(e.evaluatee_id);
+}
+function adminKpiFinalScore(e){
+ return ['approved','locked'].includes(e.status)&&e.total_score!=null&&Number.isFinite(Number(e.total_score));
+}
+function adminKpiOverviewScope(rows,period,card,team){
+ const months=[...new Set(rows.map(e=>String(e.period_start).slice(0,7)))].sort().reverse();
+ const latestFinal=rows.filter(adminKpiFinalScore).map(e=>e.period_start.slice(0,7)).sort().at(-1);
+ const month=months.includes(period)?period:(latestFinal||months[0]);
+ const periodRows=rows.filter(e=>e.period_start.slice(0,7)===month);
+ const codes=[...new Set(periodRows.map(e=>e.scorecard_code))];
+ const selectedCard=codes.includes(card)?card:'all';
+ const scope=periodRows.filter(e=>selectedCard==='all'||e.scorecard_code===selectedCard);
+ const visible=scope.filter(e=>team==='all'||adminKpiRoundTeam(e)===(team==='unassigned'?'':team));
+ return {months,month,codes,selectedCard,scope,visible};
+}
+function adminKpiSetOverview(key,value,control){
+ if(key==='month')ADMIN_KPI_PERIOD=value;
+ if(key==='card')ADMIN_KPI_CARD=value;
+ if(key==='team')ADMIN_KPI_TEAM=[...ADMIN_KPI_TEAMS,'unassigned'].includes(value)?value:'all';
+ adminKpiRender();
+ const region=document.querySelector('[data-admin-kpi-overview]');
+ if(!region)return;
+ const target=key==='team'
+  ? [...region.querySelectorAll('button[data-team]')].find(button=>button.dataset.team===ADMIN_KPI_TEAM)
+  : region.querySelector('#admin-kpi-overview-'+key);
+ target?.focus({preventScroll:true});
+ if(control&&region.getBoundingClientRect().top<0)region.scrollIntoView({block:'start'});
+}
+function adminKpiSetTeam(team){adminKpiSetOverview('team',team);}
+function adminKpiOverviewCharts(scope,visible){
+ const scores=visible.filter(adminKpiFinalScore);
+ const mean=entries=>entries.length?entries.reduce((n,e)=>n+Number(e.total_score),0)/entries.length:null;
+ const bar=(label,value,text,max=100)=>`<div class="admin-kpi-chart-row"><span>${esc(label)}</span><div aria-hidden="true" class="admin-kpi-chart-track"><div style="width:${Math.max(0,Math.min(100,100*value/max))}%"></div></div><b>${esc(text)}</b></div>`;
+ const teamBars=ADMIN_KPI_TEAMS.map(team=>{
+  const teamScores=scope.filter(e=>adminKpiRoundTeam(e)===team&&adminKpiFinalScore(e));
+  const average=mean(teamScores);
+  return bar(team,average||0,average===null?'—':average.toFixed(1)+' · '+teamScores.length+' ใบ');
+ }).join('');
+ const gradeBars=['A','B','C','D'].map(grade=>[grade,scores.filter(e=>e.grade===grade).length]);
+ const maxGrade=Math.max(...gradeBars.map(([,count])=>count),1);
+ return `<div class="admin-kpi-overview-totals"><div><span>พนักงาน</span><strong>${new Set(visible.map(e=>e.evaluatee_id)).size} คน</strong></div><div><span>รับรองแล้ว / ล็อกรอบ</span><strong>${scores.length} / ${visible.length} ใบ</strong></div><div><span>คะแนนเฉลี่ย</span><strong>${mean(scores)?.toFixed(1)??'—'}</strong></div></div><div class="admin-kpi-overview-charts"><section><h4>คะแนนเฉลี่ยตามกะ</h4><p>คะแนนเต็ม 100 · เทียบทุกกะในเดือนและชุดที่เลือก</p>${teamBars}</section><section><h4>จำนวนใบตามเกรด</h4><p>เฉพาะผลรับรองแล้วหรือผลที่ล็อกรอบในกะที่เลือก</p>${gradeBars.map(([grade,count])=>bar(grade,count,count+' ใบ',maxGrade)).join('')}${scores.some(e=>!['A','B','C','D'].includes(e.grade))?`<p>ยังไม่ระบุเกรด ${scores.filter(e=>!['A','B','C','D'].includes(e.grade)).length} ใบ</p>`:''}</section></div>`;
+}
+function adminKpiWorkbookParts(entry){
+ const note=String(entry?.evidence_note||'');
+ const marker='รายละเอียดจากไฟล์ KPI ADMIN ประจำเดือน ตุลาคม.xlsx\n';
+ const start=note.indexOf(marker);
+ if(start<0)return null;
+ const text=note.slice(start+marker.length);
+ const lines=[...text.matchAll(/^แถว \d+ · (\d+(?:\.\d+)?) คะแนน \/ (\d+(?:\.\d+)?) คะแนน[ \t]*$/gm)];
+ if(!lines.length)return null;
+ const [category,title]=text.slice(0,lines[0].index).trimEnd().split('\n');
+ return {category,title,parts:lines.map((m,i)=>({
+  score:Number(m[1]),max:Number(m[2]),criteria:text.slice(m.index+m[0].length,lines[i+1]?.index??text.length).trim()
+ }))};
+}
+function adminKpiMatrix(rows,code,month){
+ const card=ADMIN_KPI_STATE.scorecards.find(c=>c.code===code);
+ const items=adminKpiItems(code);
+ const people=[...rows].sort((a,b)=>adminKpiName(a.evaluatee_id).localeCompare(adminKpiName(b.evaluatee_id),'th'));
+ const ids=new Set(people.map(e=>e.id));
+ const values=new Map(ADMIN_KPI_STATE.scores.filter(s=>ids.has(s.evaluation_id)).map(s=>[s.evaluation_id+'|'+s.item_id,s]));
+ const entry=(e,i)=>values.get(e.id+'|'+i.id);
+ const getScore=(e,i)=>e.status==='voided'?null:entry(e,i)?.score;
+ const metric=n=>n==null?'—':esc(n);
+ const cells=read=>people.map(e=>`<td>${metric(read(e))}</td>`).join('');
+ const gridRows=[];
+ let category;
+ for(const item of items){
+  const sourceByEvaluation=new Map(people.map(e=>[e.id,adminKpiWorkbookParts(entry(e,item))]));
+  const sample=[...sourceByEvaluation.values()].find(Boolean);
+  if(item.category_code!==category){
+   category=item.category_code;
+   const max=items.filter(i=>i.category_code===category).reduce((n,i)=>n+Number(i.max_score),0);
+   gridRows.push(`<tr class="admin-kpi-matrix-category"><th scope="row">${esc(sample?.category||item.category_name)}</th><td>${max}</td><td colspan="${people.length}"></td></tr>`);
+  }
+  const criteria=sample?.parts.length===1?sample.parts[0].criteria:item.criteria;
+  const detail=criteria?`<details><summary>เกณฑ์</summary><p>${esc(criteria)}</p></details>`:'';
+  gridRows.push(`<tr><th scope="row"><span>${esc(item.item_code)} · ${esc(sample?.title||item.name)}</span>${detail}</th><td>${metric(item.max_score)}</td>${cells(e=>getScore(e,item))}</tr>`);
+  if(sample?.parts.length>1)sample.parts.forEach((part,index)=>{
+   const readPart=e=>{
+    if(e.status==='voided')return null;
+    const data=sourceByEvaluation.get(e.id)?.parts;
+    const match=data?.[index];
+    return data?.length===sample.parts.length&&match?.max===part.max&&match.criteria===part.criteria?match.score:null;
+   };
+   gridRows.push(`<tr class="admin-kpi-matrix-part"><th scope="row">${esc(part.criteria||'เกณฑ์ย่อย '+(index+1))}</th><td>${metric(part.max)}</td>${cells(readPart)}</tr>`);
+  });
+ }
+ const titles=people.map(e=>`<th scope="col"><button data-evaluation="${esc(e.id)}" onclick="openAdminKpiEvaluation(this.dataset.evaluation)">${esc(adminKpiName(e.evaluatee_id))}</button><small>${esc(adminKpiRoundTeam(e)||'ไม่ระบุกะ')}</small></th>`).join('');
+ const summary=`<tr class="admin-kpi-total-row"><th scope="row">คะแนนรวม</th><td>100</td>${cells(e=>e.status==='voided'?null:e.total_score)}</tr><tr><th scope="row">เกรด</th><td></td>${cells(e=>e.status==='voided'?null:e.grade)}</tr><tr><th scope="row">สถานะ</th><td></td>${cells(e=>ADMIN_KPI_STATUS[e.status]||e.status)}</tr>`;
+ const heading=card?.name||'ชุดประเมิน';
+ return `<section class="admin-kpi-matrix-block"><h4>${esc(heading)}</h4><div class="admin-kpi-matrix-scroll" role="region" aria-label="${esc(heading)}" tabindex="0"><table class="admin-kpi-matrix"><caption class="admin-kpi-sr">${esc(heading)} · ${esc(adminKpiMonthLabel(month))}</caption><thead><tr><th scope="col">หัวข้อประเมิน</th><th scope="col">เต็ม</th>${titles}</tr></thead><tbody>${summary}${gridRows.join('')}</tbody></table></div></section>`;
+}
+function adminKpiTeamOverview(title,rows){
+ const {months,month,codes,selectedCard,scope,visible}=adminKpiOverviewScope(rows,ADMIN_KPI_PERIOD,ADMIN_KPI_CARD,ADMIN_KPI_TEAM);
+ const option=(value,label,selected)=>`<option value="${esc(value)}"${selected?' selected':''}>${esc(label)}</option>`;
+ const count=team=>new Set(scope.filter(e=>team==='all'||(team==='unassigned'?!adminKpiRoundTeam(e):adminKpiRoundTeam(e)===team)).map(e=>e.evaluatee_id)).size;
+ const teamOptions=['all',...ADMIN_KPI_TEAMS];
+ if(count('unassigned')||ADMIN_KPI_TEAM==='unassigned')teamOptions.push('unassigned');
+ const buttons=teamOptions.map(team=>`<button type="button" data-team="${team}" aria-pressed="${ADMIN_KPI_TEAM===team}" class="${ADMIN_KPI_TEAM===team?'active':''}" onclick="adminKpiSetOverview('team',this.dataset.team,this)">${team==='all'?'ทั้งหมด':team==='unassigned'?'ไม่ระบุกะ':team}<small>${count(team)} คน</small></button>`).join('');
+ const filters=`<div class="admin-kpi-overview-pickers"><label>รอบเดือน<select class="fin" id="admin-kpi-overview-month" onchange="adminKpiSetOverview('month',this.value,this)">${months.map(m=>option(m,adminKpiMonthLabel(m),m===month)).join('')}</select></label><label>ชุดประเมิน<select class="fin" id="admin-kpi-overview-card" onchange="adminKpiSetOverview('card',this.value,this)">${option('all','ทุกชุด',selectedCard==='all')}${codes.map(code=>option(code,ADMIN_KPI_STATE.scorecards.find(c=>c.code===code)?.name||code,selectedCard===code)).join('')}</select></label></div><div class="admin-kpi-team-filter"><nav aria-label="กรองผลประเมินตามกะ">${buttons}</nav></div>`;
+ const tables=codes.map(code=>({code,people:visible.filter(e=>e.scorecard_code===code)})).filter(g=>g.people.length).map(g=>adminKpiMatrix(g.people,g.code,month)).join('');
+ return `<section class="card pad admin-kpi-team-overview" data-admin-kpi-overview><h3>${esc(title)}</h3>${filters}${adminKpiOverviewCharts(scope,visible)}<h3>ตารางคะแนนรายข้อ</h3><p class="admin-kpi-matrix-guide">เลื่อนตารางไปด้านข้างเพื่อดูรายชื่อเพิ่มเติม กดชื่อเพื่อเปิดใบประเมิน</p>${tables||'<div class="admin-kpi-empty">ไม่พบใบประเมินตามตัวกรองที่เลือก</div>'}</section>`;
+}
 function adminKpiEvaluationList(title,rows,teamFilter=false){
  if(!rows.length)return'';
- const showTeamFilter=teamFilter||title.includes('รายการที่รับผิดชอบ');
- const memberCount=team=>new Set(rows.filter(e=>team==='all'||adminKpiTeam(e.evaluatee_id)===team).map(e=>e.evaluatee_id)).size;
- const visible=showTeamFilter&&ADMIN_KPI_TEAM!=='all'?rows.filter(e=>adminKpiTeam(e.evaluatee_id)===ADMIN_KPI_TEAM):rows;
- const scored=visible.filter(e=>e.status!=='voided'&&e.total_score!=null),average=scored.length?(scored.reduce((sum,e)=>sum+Number(e.total_score),0)/scored.length).toFixed(1):'—';
- const filter=showTeamFilter?`<div class="admin-kpi-team-filter"><div><b>แยกตามกะ Admin</b><span>กดเลือกกะเพื่อดูรายชื่อและคะแนนเฉพาะทีม</span></div><nav aria-label="กรองผลประเมินตามกะ">${['all',...ADMIN_KPI_TEAMS].map(team=>`<button type="button" class="${ADMIN_KPI_TEAM===team?'active':''}" onclick="adminKpiSetTeam('${team}')">${team==='all'?'ทั้งหมด':team}<small>${memberCount(team)} คน</small></button>`).join('')}</nav><p>แสดง <b>${memberCount(ADMIN_KPI_TEAM)} คน</b> · มีคะแนน ${scored.length} ใบ · คะแนนเฉลี่ย <b>${average}</b></p></div>`:'';
- const list=visible.length?`<div class="admin-kpi-eval-list">${[...visible].sort((a,b)=>b.period_start.localeCompare(a.period_start)||adminKpiName(a.evaluatee_id).localeCompare(adminKpiName(b.evaluatee_id),'th')).map(e=>{const team=adminKpiTeam(e.evaluatee_id);return `<button onclick="openAdminKpiEvaluation('${e.id}')"><span><b>${esc(adminKpiName(e.evaluatee_id))}${team?` <i>${esc(team)}</i>`:''}</b><small>${esc(e.period_start.slice(0,7))} · ${esc(ADMIN_KPI_STATUS[e.status]||e.status)} · ผู้ประเมิน ${esc(adminKpiName(e.evaluator_id))}</small></span><strong>${e.status==='voided'?'โมฆะ':e.total_score==null?'—':Number(e.total_score).toFixed(1)}</strong></button>`;}).join('')}</div>`:`<div class="admin-kpi-empty"><b>ยังไม่มีผลประเมินของกะ ${esc(ADMIN_KPI_TEAM)}</b><span>ลองเลือกกะอื่น หรือตรวจการกำหนดทีมในบัญชีพนักงาน</span></div>`;
- return `<section class="card pad"><h3>${esc(title)}</h3>${filter}${list}</section>`;
+ if(teamFilter||title.includes('รายการที่รับผิดชอบ'))return adminKpiTeamOverview(title,rows);
+ const list=[...rows].sort((a,b)=>b.period_start.localeCompare(a.period_start)).map(e=>`<button data-evaluation="${esc(e.id)}" onclick="openAdminKpiEvaluation(this.dataset.evaluation)"><span><b>${esc(adminKpiMonthLabel(e.period_start.slice(0,7)))}</b><small>${esc(ADMIN_KPI_STATE.scorecards.find(c=>c.code===e.scorecard_code)?.name||'KPI')} · ${esc(ADMIN_KPI_STATUS[e.status]||e.status)}</small></span><strong>${e.status==='voided'||e.total_score==null?'—':Number(e.total_score).toFixed(1)}</strong></button>`).join('');
+ return `<section class="card pad"><h3>${esc(title)}</h3><div class="admin-kpi-eval-list">${list}</div></section>`;
 }
 
 async function ackAdminKpiPolicy(code){try{const r=await SB.rpc('acknowledge_kpi_policy',{p_notice:code});if(r.error)throw r.error;await loadAdminKpi(true);toast('บันทึกรับทราบประกาศแล้ว');}catch(e){toast('บันทึกรับทราบไม่สำเร็จ · '+e.message,'info');}}
@@ -121,4 +230,41 @@ const adminKpiStyle=document.createElement('style');adminKpiStyle.textContent=`
 
 const adminKpiTeamStyle=document.createElement('style');adminKpiTeamStyle.textContent=`
 .admin-kpi-team-filter{display:grid;gap:12px;margin:14px 0 16px;padding:16px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,var(--surface),var(--blue-50))}.admin-kpi-team-filter>div{display:grid;gap:3px}.admin-kpi-team-filter>div>span,.admin-kpi-team-filter>p{color:var(--muted);font-size:12px}.admin-kpi-team-filter nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.admin-kpi-team-filter button{display:grid;gap:2px;padding:11px 12px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink);font-family:inherit;font-weight:700;cursor:pointer}.admin-kpi-team-filter button small{color:var(--muted);font-size:10px;font-weight:500}.admin-kpi-team-filter button.active{border-color:var(--primary);background:var(--primary);color:#fff;box-shadow:0 8px 20px rgba(37,99,235,.18)}.admin-kpi-team-filter button.active small{color:#e8efff}.admin-kpi-team-filter>p{margin:0}.admin-kpi-eval-list b i{display:inline-block;margin-left:6px;padding:3px 7px;border-radius:999px;background:var(--blue-50);color:var(--primary);font-size:10px;font-style:normal;vertical-align:middle}@media(max-width:520px){.admin-kpi-team-filter{padding:13px}.admin-kpi-team-filter nav{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-kpi-eval-list button{gap:12px}.admin-kpi-eval-list strong{font-size:19px}}
+
+.admin-kpi-team-overview{min-width:0;scroll-margin-top:20px}
+.admin-kpi-overview-pickers{display:grid;grid-template-columns:minmax(160px,1fr) minmax(160px,1fr);gap:12px;margin-top:12px}
+.admin-kpi-overview-pickers label{display:grid;gap:4px;font-size:13px;font-weight:600}
+.admin-kpi-team-overview .admin-kpi-team-filter{padding:0;border:0;background:none}
+.admin-kpi-team-overview .admin-kpi-team-filter nav{grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}
+.admin-kpi-overview-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.admin-kpi-overview-totals>div{display:grid;gap:4px;padding:10px 12px;background:var(--blue-50);border:1px solid var(--line);border-radius:10px}
+.admin-kpi-overview-totals span{font-size:12px;color:var(--muted)}
+.admin-kpi-overview-totals strong{color:var(--ink);font-size:20px}
+.admin-kpi-overview-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 22px}
+.admin-kpi-overview-charts section{padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+.admin-kpi-overview-charts h4,.admin-kpi-matrix-block h4{margin:0 0 5px;color:var(--ink)}
+.admin-kpi-overview-charts p,.admin-kpi-matrix-guide{margin:0 0 8px;color:var(--muted);font-size:12px}
+.admin-kpi-chart-row{display:grid;grid-template-columns:25px minmax(30px,1fr) minmax(42px,auto);align-items:center;gap:8px;margin:6px 0;font-size:12px}
+.admin-kpi-chart-track{height:10px;border-radius:5px;background:var(--blue-50);overflow:hidden}
+.admin-kpi-chart-track div{height:100%;border-radius:5px;background:var(--primary)}
+.admin-kpi-matrix-block{margin:14px 0}
+.admin-kpi-matrix-scroll{max-width:100%;max-height:68vh;overflow:auto;border:1px solid var(--line);border-radius:9px}
+.admin-kpi-matrix{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;color:var(--ink);font-size:13px}
+.admin-kpi-matrix th,.admin-kpi-matrix td{padding:7px 8px;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--surface);vertical-align:middle}
+.admin-kpi-matrix th:first-child{position:sticky;left:0;z-index:1;width:clamp(144px,29vw,310px);min-width:clamp(144px,29vw,310px);max-width:310px;text-align:left;overflow-wrap:anywhere}
+.admin-kpi-matrix thead th{position:sticky;top:0;z-index:2;background:var(--primary);color:#fff;text-align:center}
+.admin-kpi-matrix thead th:first-child{z-index:3}
+.admin-kpi-matrix thead th:nth-child(n+3){min-width:108px;max-width:155px}
+.admin-kpi-matrix thead button{border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer;overflow-wrap:anywhere}
+.admin-kpi-matrix thead small{display:block;color:inherit;font-weight:400;opacity:.92}
+.admin-kpi-matrix td{text-align:center;white-space:nowrap}
+.admin-kpi-matrix tbody th{font-weight:500}
+.admin-kpi-matrix .admin-kpi-total-row>*{background:var(--blue-50);font-weight:700}
+.admin-kpi-matrix .admin-kpi-matrix-category>*{background:var(--blue-50);font-weight:700}
+.admin-kpi-matrix .admin-kpi-matrix-part th{padding-left:16px;font-size:12px;color:var(--muted);font-weight:400}
+.admin-kpi-matrix details{margin-top:2px;color:var(--muted);font-size:11px}
+.admin-kpi-matrix details p{margin:3px 0 0;white-space:pre-line}
+.admin-kpi-matrix summary{cursor:pointer}
+.admin-kpi-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:620px){.admin-kpi-overview-charts{grid-template-columns:1fr}.admin-kpi-overview-totals strong{font-size:17px}.admin-kpi-overview-pickers{grid-template-columns:1fr}.admin-kpi-team-overview{padding:12px}}
 `;document.head.append(adminKpiTeamStyle);
