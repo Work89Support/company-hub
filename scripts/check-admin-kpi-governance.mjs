@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
@@ -49,7 +50,48 @@ assert.match(frontend,/adminKpiSetView\('monitor'\)/,'KPI page must expose monit
 assert.match(frontend,/kpi_evaluation_audit/,'KPI monitoring must read the protected audit trail');
 assert.match(frontend,/#main:not\(\.admin-kpi-evidence-view\):not\(\.admin-kpi-monitor-view\)>\.admin-kpi-legacy/,'legacy KPI sections must be hidden in the default focused view');
 assert.match(frontend,/\^https\?:\\\/\\\/\\S\+\$/i,'evidence URL validation must exist in UI');
-assert.match(index,/kpi-admin-evaluation\.js\?v=20261226-admin-kpi-overview-1/,'KPI module must be loaded by production page');
+assert.match(index,/kpi-admin-evaluation\.js\?v=20261226-admin-kpi-history-1/,'KPI module must be loaded by production page');
+
+const ui = vm.createContext({
+ RENDER:{kpi(){}},
+ onLoggedIn:async()=>{},
+ document:{createElement:()=>({}),head:{append(){}}},
+});
+vm.runInContext(frontend,ui);
+const history = JSON.parse(vm.runInContext(`
+ const make=(id,person,card,month,status,total,grade)=>({id,evaluatee_id:person,scorecard_code:card,period_start:month+'-01',status,total_score:total,grade});
+ const rows=[
+  make('oct','worker','staff','2026-10','locked',78,'C'),
+  make('nov','worker','staff','2026-11','approved',86,'B'),
+  make('draft','worker','staff','2026-12','draft',100,null),
+  make('lead','worker','lead','2026-11','approved',90,'A'),
+  make('other','someone-else','staff','2026-11','approved',100,'A'),
+ ];
+ const result=adminKpiHistoryData(rows,'worker','staff','','');
+ const reverse=adminKpiHistoryData(rows,'worker','staff','2026-12','2026-10');
+ const narrowed=adminKpiHistoryData(rows,'worker','staff','2026-11','2026-12');
+ const good=adminKpiOverviewScope(rows,'2026-11','staff','all','good');
+ JSON.stringify({
+  history:result.visible.map(e=>e.id),
+  confirmed:result.scores.map(e=>e.id),
+  diff:result.changes.get('nov'),
+  reversed:reverse.visible.length,
+  narrowedDelta:narrowed.changes.get('nov'),
+  good:good.visible.map(e=>e.id),
+  gradeB:rows.filter(e=>adminKpiScoreMatches(e,'B')).map(e=>e.id),
+  draftGood:adminKpiScoreMatches(rows[2],'good'),
+ })
+`,ui));
+assert.deepEqual(history,{
+ history:['draft','nov','oct'],
+ confirmed:['oct','nov'],
+ diff:8,
+ reversed:0,
+ narrowedDelta:null,
+ good:['nov','other'],
+ gradeB:['nov'],
+ draftGood:false,
+},'KPI history keeps scores, scorecards and approved ranges separate');
 
 const ids={staff:'00000000-0000-4000-8000-000000000001',evaluator:'00000000-0000-4000-8000-000000000002',reviewer:'00000000-0000-4000-8000-000000000003',admin:'00000000-0000-4000-8000-000000000004'};
 await db.exec(`insert into profiles(id,email,display_name,role,department_code,position_title) values
