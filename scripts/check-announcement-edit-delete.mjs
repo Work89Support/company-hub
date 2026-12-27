@@ -49,5 +49,33 @@ assert.match(html,/ไม่พบชื่อ 112 คน/);
 assert(ids.every(id=>!html.includes(id))&&!html.includes(author));
 assert.match(admin,/esc\(annAudienceLabel\(a\)\)/,'announcement list must also show the recipient count');
 assert.equal(vm.runInContext("annAudienceIds({dbId:'no-recipients',audienceIds:[]}).length",context),0);
+const cloud=fs.readFileSync(new URL('../prototype/core-app-cloud.js',import.meta.url),'utf8');
+const popupMigration=fs.readFileSync(new URL('../supabase/migrations/202612270079_announcement_ack_popup.sql',import.meta.url),'utf8');
+assert.match(cloud,/SB\.channel\('announcement-ack:'\+profileId,\{config:\{private:true\}\}\)/);
+assert.match(cloud,/startAnnouncementNotifications\(\);/);
+assert.match(popupMigration,/for select to authenticated[\s\S]*topic = \(select realtime\.topic\(\)\)[\s\S]*topic = 'announcement-ack:' \|\| \(select auth\.uid\(\)\)/);
+assert.match(popupMigration,/realtime\.send\('\{\}'::jsonb, 'refresh', 'announcement-ack:' \|\| recipient::text, true\)/);
+
+let modalOpen=false, renders=0;
+context.AUTH_DB_ROLE='staff';
+context.document={
+ hidden:false,
+ getElementById:id=>id==='bell'?{innerHTML:''}:id==='ackpop'&&modalOpen?{}:null,
+};
+context.overlay={classList:{contains:()=>modalOpen}};
+context.sic=()=>'';context.u=()=>({s:'ท',c:'blue'});
+context.showModal=value=>{modalOpen=true;renders++;html=value;return true;};
+context.closeModal=()=>{modalOpen=false;};
+vm.runInContext("enableAnnouncementPopups(ACCESS_PROFILE.id)",context);
+assert.equal(renders,1,'pending announcement must appear on login');
+modalOpen=false;
+vm.runInContext("showNewAnnouncementPopup()",context);
+assert.equal(renders,1,'closing it does not cause a loop on every refresh');
+vm.runInContext("ANN_POPUP_CONFIRMED.add(annReceiptKey(ANN[0])); showNewAnnouncementPopup()",context);
+assert.equal(renders,1,'an acknowledged revision must stay hidden even after an older read');
+announcement.revision=2;
+vm.runInContext("showNewAnnouncementPopup()",context);
+assert.equal(renders,2,'a changed revision is presented as new still-pending content');
+
 console.log('PASS large announcements show counts without identifiers and retain acknowledgement controls');
 console.log('PASS announcement edit/delete is limited to creators and executive administrators');

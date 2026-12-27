@@ -21,23 +21,76 @@ function annAcknowledgementNames(ids,empty){
 const nextAnnId=()=>'A'+(++ANN_SEQ);
 const canManageAnnouncement=a=>!!a&&(a.who===me()||canAdminAccess());
 const annHtml=value=>esc(value).replace(/\n/g,'<br>');
-function pendingAcks(){return ANN.filter(a=>annStatus(a).t!=='หมดอายุ'&&annAudienceIds(a).includes(me())&&!(a.acks||[]).includes(me()));}
-function updateBell(){const el=document.getElementById('bell');if(!el)return;const n=pendingAcks().length;el.innerHTML='<svg class="svic"><use href="#i-bell"></use></svg>'+(n?` <span style="background:var(--red);color:#fff;border-radius:20px;padding:0 6px;font-size:10px">${n}</span>`:'');}
-async function ackAnn(id){const a=ANN.find(x=>x.id===id);if(!a)return;a.acks=a.acks||[];
-  if(CLOUD&&a.dbId){try{const r=await SB.from('announcement_recipients').update({acknowledged_at:new Date().toISOString()}).eq('announcement_id',a.dbId).eq('profile_id',ACCESS_PROFILE.id);if(r.error)throw r.error;}catch(e){toast('บันทึกรับทราบไม่สำเร็จ · '+(e.message||e),'info');return;}}
-  if(!a.acks.includes(me())){a.acks.push(me());logFeed('✅','#e6f7f1',`<b>${shortName(me())}</b> รับทราบประกาศ: ${a.title}`);toast('รับทราบประกาศแล้ว');}
-  updateBell();saveState();
-  if(document.getElementById('ackpop')){ if(pendingAcks().length) showAckPopup(); else { closeModal(); if(VIEW==='ann')RENDER.ann(); } }
-  else if(document.getElementById('anndetail')){ openAnn(id); }
-  else if(VIEW==='ann')RENDER.ann();
+let ANN_POPUP_ACCOUNT='', ANN_POPUP_CONTENT='';
+const ANN_POPUP_SHOWN=new Set(), ANN_POPUP_CONFIRMED=new Set(), ANN_ACK_BUSY=new Set();
+const annReceiptKey=a=>a.id+':'+(a.revision||1);
+function enableAnnouncementPopups(profileId){
+  if(ANN_POPUP_ACCOUNT!==profileId){
+    ANN_POPUP_ACCOUNT=profileId;ANN_POPUP_CONTENT='';
+    ANN_POPUP_SHOWN.clear();ANN_POPUP_CONFIRMED.clear();ANN_ACK_BUSY.clear();
+  }
+  updateBell();
+  showNewAnnouncementPopup();
 }
-function showAckPopup(manual){
+function pendingAcks(){
+  const viewer=me();
+  return ANN.filter(a=>annStatus(a).t!=='หมดอายุ'&&annAudienceIds(a).includes(viewer)&&
+    !(a.acks||[]).includes(viewer)&&!(ANN_POPUP_ACCOUNT===viewer&&ANN_POPUP_CONFIRMED.has(annReceiptKey(a))));
+}
+function updateBell(){const el=document.getElementById('bell');if(!el)return;const n=pendingAcks().length;el.innerHTML='<svg class="svic"><use href="#i-bell"></use></svg>'+(n?` <span style="background:var(--red);color:#fff;border-radius:20px;padding:0 6px;font-size:10px">${n}</span>`:'');}
+function showNewAnnouncementPopup(){
+  if(!CLOUD||!ACCESS_PROFILE||ANN_POPUP_ACCOUNT!==ACCESS_PROFILE.id||document.hidden)return;
+  const modalOpen=overlay.classList.contains('show');
+  const receiptOpen=modalOpen&&!!document.getElementById('ackpop');
+  if(modalOpen&&!receiptOpen)return;
   const list=pendingAcks();
+  if(!list.length){if(receiptOpen)closeModal();return;}
+  if(receiptOpen?list.map(annReceiptKey).join('|')!==ANN_POPUP_CONTENT:list.some(a=>!ANN_POPUP_SHOWN.has(annReceiptKey(a)))){
+    showAckPopup(false,list);
+  }
+}
+async function ackAnn(id){
+  const a=ANN.find(x=>x.id===id),viewer=me();
+  if(!a||!annAudienceIds(a).includes(viewer)||(a.acks||[]).includes(viewer))return;
+  const key=annReceiptKey(a);
+  if(ANN_ACK_BUSY.has(key))return;
+  ANN_ACK_BUSY.add(key);
+  try{
+    if(CLOUD&&a.dbId){
+      const r=await SB.rpc('acknowledge_announcement_revision',{p_announcement:a.dbId,p_revision:a.revision||1});
+      if(r.error)throw r.error;
+      if(ANN_POPUP_ACCOUNT===viewer)ANN_POPUP_CONFIRMED.add(key);
+    }
+    if(me()!==viewer)return;
+    const current=ANN.find(x=>x.id===id&&annReceiptKey(x)===key);
+    if(current&&!current.acks?.includes(viewer)){
+      current.acks=[...(current.acks||[]),viewer];
+      logFeed('✅','#e6f7f1',`<b>${esc(shortName(viewer))}</b> รับทราบประกาศ: ${esc(a.title)}`);
+    }
+    toast('รับทราบประกาศแล้ว');
+    updateBell();saveState();
+    if(overlay.classList.contains('show')&&document.getElementById('ackpop')){
+      if(pendingAcks().length)showAckPopup(false);else closeModal();
+    }else if(overlay.classList.contains('show')&&document.getElementById('anndetail')?.dataset.annId===id)openAnn(id);
+    if(VIEW==='ann')RENDER.ann();
+  }catch(e){
+    if(e.code==='PT409'){
+      await cloudLoadAnnouncements();
+      if(overlay.classList.contains('show')&&document.getElementById('anndetail')?.dataset.annId===id)openAnn(id);
+      toast('ประกาศมีการแก้ไข กรุณาอ่านฉบับล่าสุดก่อนกดรับทราบ','info');
+    }else toast('บันทึกรับทราบไม่สำเร็จ · '+esc(e.message||'กรุณาลองอีกครั้ง'),'info');
+  }finally{ANN_ACK_BUSY.delete(key);}
+}
+function showAckPopup(manual,list=pendingAcks()){
   if(!list.length){ if(manual)toast('ไม่มีประกาศที่ต้องรับทราบ 🎉'); return; }
-  showModal(`<div class="modal-h"><div><h3>${sic('i-bell')} ประกาศที่ต้องรับทราบ (${list.length})</h3><div class="muted" style="font-size:11.5px">กรุณากดรับทราบ เพื่อให้ผู้ประกาศทราบ</div></div><button class="x" onclick="closeModal()">×</button></div>
+  const opened=showModal(`<div class="modal-h"><div><h3>${sic('i-bell')} ประกาศที่ต้องรับทราบ (${list.length})</h3><div class="muted" style="font-size:11.5px">กรุณากดรับทราบ เพื่อให้ผู้ประกาศทราบ</div></div><button class="x" onclick="closeModal()">×</button></div>
   <div class="pad" id="ackpop">${list.map(a=>`<div class="feed-item" style="align-items:flex-start;border-bottom:1px solid var(--line-2);padding-bottom:10px"><span class="fi" style="background:${u(a.who).c};color:#fff">${u(a.who).s}</span>
     <div style="flex:1"><b style="font-weight:500">${a.pin?'📌 ':''}${esc(a.title)}</b><div class="muted" style="font-size:11px">${esc(annPersonName(a.who)||'ผู้ประกาศ')} · ${a.time}</div><div style="font-size:12.5px;margin-top:3px">${annHtml(a.body)}</div>
     <div style="margin-top:7px;display:flex;gap:6px"><button class="tbtn sm primary" onclick="ackAnn('${a.id}')">✓ รับทราบ</button><button class="tbtn sm" onclick="openAnn('${a.id}')">เปิดอ่าน / ตอบกลับ</button></div></div></div>`).join('')}</div>`);
+  if(opened!==false&&ANN_POPUP_ACCOUNT===me()){
+    list.forEach(a=>ANN_POPUP_SHOWN.add(annReceiptKey(a)));
+    ANN_POPUP_CONTENT=list.map(annReceiptKey).join('|');
+  }
 }
 function openAnn(id){const a=ANN.find(x=>x.id===id);if(!a)return;const st=annStatus(a);
   const aud=annAudienceIds(a),ack=a.acks||[],pend=aud.filter(x=>!ack.includes(x));
@@ -45,7 +98,7 @@ function openAnn(id){const a=ANN.find(x=>x.id===id);if(!a)return;const st=annSta
   const canSee=a.who===me()||isExecutiveRole()||AUTH_DB_ROLE==='lead';const iRecip=aud.includes(me()),iAck=ack.includes(me());
   showModal(`<div class="modal-h"><div><div style="margin-bottom:4px"><span class="pill" style="background:${st.c}">${st.t}</span></div><h3>${a.pin?'📌 ':''}${esc(a.title)}</h3>
     <div class="muted" style="font-size:11.5px">${esc(annPersonName(a.who)||'ผู้ประกาศ')} · ${a.time} · 📨 ${esc(annAudienceLabel(a))}${a.from?` · 🗓 มีผล ${fmtDate(a.from)}${a.until?(' – '+fmtDate(a.until)):' (ไม่มีสิ้นสุด)'}`:''}</div>${a.history?.length?`<div style="margin-top:5px"><span class="pill" style="background:var(--amber);font-size:10px">✏️ แก้ไขแล้ว ${a.history.length} ครั้ง · ล่าสุด ${esc(a.updatedTime)}</span></div>`:''}</div><button class="x" onclick="closeModal()">×</button></div>
-  <div class="pad" id="anndetail">
+  <div class="pad" id="anndetail" data-ann-id="${esc(a.id)}">
     ${canManageAnnouncement(a)?`<div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:12px"><button class="tbtn" onclick="openAnnForm('${a.id}')">✏️ แก้ไข</button><button class="tbtn danger" onclick="confirmDeleteAnn('${a.id}')">🗑 ลบ</button></div>`:''}
     <div class="v" style="font-size:13.5px;line-height:1.65">${annHtml(a.body)}</div>
     ${a.history?.length?`<button class="tbtn sm" style="margin-top:12px" onclick="openAnnHistory('${a.id}')">🕘 ดูประวัติการแก้ไข (${a.history.length})</button>`:''}

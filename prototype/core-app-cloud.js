@@ -96,7 +96,7 @@ function closeModal(force=false){
     const reason=taskModalExitBlockReason(ACTIVE_TASK_MODAL_ID);
     if(reason){toast(reason,'info');document.getElementById(reason.includes('รับทราบ')?'taskAckButton':`taskWorkStart_${ACTIVE_TASK_MODAL_ID}`)?.scrollIntoView({behavior:'smooth',block:'center'});return false;}
   }
-  ACTIVE_TASK_MODAL_ID='';overlay.classList.remove('show');return true;
+  ACTIVE_TASK_MODAL_ID='';overlay.classList.remove('show');queueMicrotask(showNewAnnouncementPopup);return true;
 }
 function taskCreatorInfo(t){
   const snapshot=t?._payload?.created_by||{},id=t?.creator||snapshot.profile_id||'',profile=TASK_CREATOR_DIRECTORY.get(id)||TASK_PROFILES.find(p=>p.id===id)||ACCESS_USERS.find?.(p=>p.id===id)||(ACCESS_PROFILE?.id===id?ACCESS_PROFILE:null);
@@ -339,6 +339,7 @@ async function onLoggedIn(session){
   try{let actionT;const reloadActions=()=>{clearTimeout(actionT);actionT=setTimeout(async()=>{await cloudLoadImplementationActions();if(VIEW==='tracker')RENDER.tracker();else if(VIEW==='dash')RENDER.dash();else if(VIEW==='reports')RENDER.reports();else if(VIEW==='monthly')RENDER.monthly();},350);};SB.channel('ch_actions').on('postgres_changes',{event:'*',schema:'public',table:'implementation_actions'},reloadActions).subscribe();}catch(e){}
   if(['lead','admin'].includes(AUTH_DB_ROLE))loadDeviceRequests(false);
   buildNav(); refresh();
+  startAnnouncementNotifications();
   toast('เชื่อมฐานข้อมูลกลางแล้ว · เข้าสู่ระบบ: '+SB_UID);
   return true;
 }
@@ -373,8 +374,41 @@ async function cloudLoad(){
     await Promise.all(loaders);
   }catch(e){console.warn(e);}
 }
+let ANNOUNCEMENT_CHANNEL=null, ANNOUNCEMENT_REFRESH_TIMER=null;
+let ANNOUNCEMENT_REFRESHING=false, ANNOUNCEMENT_RELOAD_AGAIN=false;
+function startAnnouncementNotifications(){
+  const profileId=ACCESS_PROFILE?.id;
+  if(!profileId)return;
+  if(ANNOUNCEMENT_CHANNEL&&ANN_POPUP_ACCOUNT===profileId)return;
+  enableAnnouncementPopups(profileId);
+  if(ANNOUNCEMENT_CHANNEL)SB.removeChannel(ANNOUNCEMENT_CHANNEL);
+  const requestRefresh=()=>{
+    if(ACCESS_PROFILE?.id!==profileId)return;
+    if(ANNOUNCEMENT_REFRESHING){ANNOUNCEMENT_RELOAD_AGAIN=true;return;}
+    clearTimeout(ANNOUNCEMENT_REFRESH_TIMER);
+    ANNOUNCEMENT_REFRESH_TIMER=setTimeout(async()=>{
+      if(ACCESS_PROFILE?.id!==profileId)return;
+      ANNOUNCEMENT_REFRESHING=true;
+      try{
+        const overlapping=DATA_HEALTH.announcements?.state==='loading';
+        await cloudLoadAnnouncements();
+        if(overlapping)await cloudLoadAnnouncements();
+        if(VIEW==='ann')RENDER.ann();
+      }finally{
+        ANNOUNCEMENT_REFRESHING=false;
+        if(ANNOUNCEMENT_RELOAD_AGAIN){ANNOUNCEMENT_RELOAD_AGAIN=false;requestRefresh();}
+      }
+    },150);
+  };
+  try{
+    ANNOUNCEMENT_CHANNEL=SB.channel('announcement-ack:'+profileId,{config:{private:true}})
+      .on('broadcast',{event:'refresh'},requestRefresh)
+      .subscribe(status=>{if(status==='SUBSCRIBED')requestRefresh();});
+  }catch(e){console.warn('announcement notifications:',e.message||e);}
+}
 async function cloudLoadAnnouncements(){
-  if(!SB)return;ANN.length=0;
+  if(!SB)return;
+  const viewer=ACCESS_PROFILE?.id;
   try{
     const [ann,recipients,comments,revisions]=await Promise.all([
       integrityReadAll(()=>SB.from('announcements').select('id,creator_id,title,body,starts_on,ends_on,pinned,revision_no,created_at,updated_at'),["id"]),
@@ -387,7 +421,10 @@ async function cloudLoadAnnouncements(){
     if(!recipients.error)(recipients.data||[]).forEach(x=>{if(!recBy.has(x.announcement_id))recBy.set(x.announcement_id,[]);recBy.get(x.announcement_id).push(x.profile_id);if(x.acknowledged_at){if(!ackBy.has(x.announcement_id))ackBy.set(x.announcement_id,[]);ackBy.get(x.announcement_id).push(x.profile_id);}});
     if(!comments.error)(comments.data||[]).sort((a,b)=>a.created_at.localeCompare(b.created_at)).forEach(x=>{if(!commentBy.has(x.announcement_id))commentBy.set(x.announcement_id,[]);commentBy.get(x.announcement_id).push({who:x.author_id,text:x.body,time:new Date(x.created_at).toLocaleString('th-TH',{timeZone:ORG_TIMEZONE,dateStyle:'short',timeStyle:'short'})});});
     (revisions.data||[]).sort((a,b)=>b.revision_no-a.revision_no).forEach(x=>{if(!revisionBy.has(x.announcement_id))revisionBy.set(x.announcement_id,[]);revisionBy.get(x.announcement_id).push({no:x.revision_no,who:x.changed_by,at:x.changed_at,time:new Date(x.changed_at).toLocaleString('th-TH',{timeZone:ORG_TIMEZONE,dateStyle:'short',timeStyle:'short'}),fields:x.change_summary||[],title:x.previous_title,body:x.previous_body,from:x.previous_starts_on,until:x.previous_ends_on||'',pin:x.previous_pinned,audienceIds:x.previous_recipients||[]});});
-    (ann.data||[]).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.created_at.localeCompare(a.created_at)).forEach(x=>{const audienceIds=recBy.get(x.id)||[],history=revisionBy.get(x.id)||[];ANN.push({id:x.id,dbId:x.id,who:x.creator_id,pin:x.pinned,title:x.title,body:x.body,time:new Date(x.created_at).toLocaleString('th-TH',{timeZone:ORG_TIMEZONE,dateStyle:'short',timeStyle:'short'}),updatedTime:new Date(x.updated_at||x.created_at).toLocaleString('th-TH',{timeZone:ORG_TIMEZONE,dateStyle:'short',timeStyle:'short'}),revision:x.revision_no||1,history,from:x.starts_on,until:x.ends_on||'',audienceIds,acks:ackBy.get(x.id)||[],comments:commentBy.get(x.id)||[]});});
+    const loaded=(ann.data||[]).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.created_at.localeCompare(a.created_at)).map(x=>{const audienceIds=recBy.get(x.id)||[],history=revisionBy.get(x.id)||[];return {id:x.id,dbId:x.id,who:x.creator_id,pin:x.pinned,title:x.title,body:x.body,time:new Date(x.created_at).toLocaleString('th-TH',{timeZone:ORG_TIMEZONE,dateStyle:'short',timeStyle:'short'}),updatedTime:new Date(x.updated_at||x.created_at).toLocaleString('th-TH',{timeZone:ORG_TIMEZONE,dateStyle:'short',timeStyle:'short'}),revision:x.revision_no||1,history,from:x.starts_on,until:x.ends_on||'',audienceIds,acks:ackBy.get(x.id)||[],comments:commentBy.get(x.id)||[]};});
+    if(viewer!==ACCESS_PROFILE?.id)return;
+    ANN.splice(0,ANN.length,...loaded);
+    updateBell();showNewAnnouncementPopup();
   }catch(e){console.warn('announcement load:',e.message||e);throw e;}
 }
 async function cloudLoadKnowledge(){
