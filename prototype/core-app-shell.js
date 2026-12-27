@@ -3,7 +3,21 @@
 ============================================================ */
 let ASSIGNABLE=['a','b','c','d','e','f','lead_gr','lead_crm','lead_mkt'];
 const me=()=>ACCESS_PROFILE?.id||ROLE_META[ROLE].u;
-const annAudienceIds=a=>(a.audienceIds&&a.audienceIds.length)?a.audienceIds:ASSIGNABLE;
+const annAudienceIds=a=>(a.dbId||a.audienceIds?.length)?(a.audienceIds||[]):ASSIGNABLE;
+const annAudienceLabel=a=>'ผู้รับ '+annAudienceIds(a).length+' คน';
+function annPersonName(id){
+  if(!id)return '';
+  const name=shortName(id).trim();
+  const isIdentifier=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(name);
+  return isIdentifier||(CLOUD&&name===id)?'':name;
+}
+function annAcknowledgementNames(ids,empty){
+  if(!ids.length)return empty;
+  const names=ids.map(annPersonName).filter(Boolean);
+  const unknown=ids.length-names.length;
+  if(unknown)names.push('ไม่พบชื่อ '+unknown+' คน');
+  return names.map(esc).join(', ');
+}
 const nextAnnId=()=>'A'+(++ANN_SEQ);
 const canManageAnnouncement=a=>!!a&&(a.who===me()||canAdminAccess());
 const annHtml=value=>esc(value).replace(/\n/g,'<br>');
@@ -22,31 +36,35 @@ function showAckPopup(manual){
   if(!list.length){ if(manual)toast('ไม่มีประกาศที่ต้องรับทราบ 🎉'); return; }
   showModal(`<div class="modal-h"><div><h3>${sic('i-bell')} ประกาศที่ต้องรับทราบ (${list.length})</h3><div class="muted" style="font-size:11.5px">กรุณากดรับทราบ เพื่อให้ผู้ประกาศทราบ</div></div><button class="x" onclick="closeModal()">×</button></div>
   <div class="pad" id="ackpop">${list.map(a=>`<div class="feed-item" style="align-items:flex-start;border-bottom:1px solid var(--line-2);padding-bottom:10px"><span class="fi" style="background:${u(a.who).c};color:#fff">${u(a.who).s}</span>
-    <div style="flex:1"><b style="font-weight:500">${a.pin?'📌 ':''}${a.title}</b><div class="muted" style="font-size:11px">${shortName(a.who)} · ${a.time}</div><div style="font-size:12.5px;margin-top:3px">${a.body}</div>
+    <div style="flex:1"><b style="font-weight:500">${a.pin?'📌 ':''}${esc(a.title)}</b><div class="muted" style="font-size:11px">${esc(annPersonName(a.who)||'ผู้ประกาศ')} · ${a.time}</div><div style="font-size:12.5px;margin-top:3px">${annHtml(a.body)}</div>
     <div style="margin-top:7px;display:flex;gap:6px"><button class="tbtn sm primary" onclick="ackAnn('${a.id}')">✓ รับทราบ</button><button class="tbtn sm" onclick="openAnn('${a.id}')">เปิดอ่าน / ตอบกลับ</button></div></div></div>`).join('')}</div>`);
 }
 function openAnn(id){const a=ANN.find(x=>x.id===id);if(!a)return;const st=annStatus(a);
   const aud=annAudienceIds(a),ack=a.acks||[],pend=aud.filter(x=>!ack.includes(x));
+  const knownAck=ack.filter(annPersonName);
   const canSee=a.who===me()||isExecutiveRole()||AUTH_DB_ROLE==='lead';const iRecip=aud.includes(me()),iAck=ack.includes(me());
   showModal(`<div class="modal-h"><div><div style="margin-bottom:4px"><span class="pill" style="background:${st.c}">${st.t}</span></div><h3>${a.pin?'📌 ':''}${esc(a.title)}</h3>
-    <div class="muted" style="font-size:11.5px">${shortName(a.who)} · ${a.time} · 📨 ${a.audience||'ทั้งบริษัท'}${a.from?` · 🗓 มีผล ${fmtDate(a.from)}${a.until?(' – '+fmtDate(a.until)):' (ไม่มีสิ้นสุด)'}`:''}</div>${a.history?.length?`<div style="margin-top:5px"><span class="pill" style="background:var(--amber);font-size:10px">✏️ แก้ไขแล้ว ${a.history.length} ครั้ง · ล่าสุด ${esc(a.updatedTime)}</span></div>`:''}</div><button class="x" onclick="closeModal()">×</button></div>
+    <div class="muted" style="font-size:11.5px">${esc(annPersonName(a.who)||'ผู้ประกาศ')} · ${a.time} · 📨 ${esc(annAudienceLabel(a))}${a.from?` · 🗓 มีผล ${fmtDate(a.from)}${a.until?(' – '+fmtDate(a.until)):' (ไม่มีสิ้นสุด)'}`:''}</div>${a.history?.length?`<div style="margin-top:5px"><span class="pill" style="background:var(--amber);font-size:10px">✏️ แก้ไขแล้ว ${a.history.length} ครั้ง · ล่าสุด ${esc(a.updatedTime)}</span></div>`:''}</div><button class="x" onclick="closeModal()">×</button></div>
   <div class="pad" id="anndetail">
     ${canManageAnnouncement(a)?`<div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:12px"><button class="tbtn" onclick="openAnnForm('${a.id}')">✏️ แก้ไข</button><button class="tbtn danger" onclick="confirmDeleteAnn('${a.id}')">🗑 ลบ</button></div>`:''}
     <div class="v" style="font-size:13.5px;line-height:1.65">${annHtml(a.body)}</div>
     ${a.history?.length?`<button class="tbtn sm" style="margin-top:12px" onclick="openAnnHistory('${a.id}')">🕘 ดูประวัติการแก้ไข (${a.history.length})</button>`:''}
     ${iRecip?(iAck?`<div class="ai-note" style="margin-top:12px">✅ คุณรับทราบประกาศนี้แล้ว</div>`:`<button class="tbtn primary" style="margin-top:12px" onclick="ackAnn('${a.id}')">✓ กดรับทราบ</button>`):`<div class="muted" style="margin-top:12px;font-size:12px">คุณไม่ได้อยู่ในผู้รับของประกาศนี้</div>`}
     <div class="field" style="margin-top:14px"><label>สถานะการรับทราบ — ${ack.length}/${aud.length} คน</label>
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">${ack.length?avStack(ack):'<span class="muted" style="font-size:12px">ยังไม่มีใครรับทราบ</span>'}</div>
-      ${canSee?`<div style="font-size:12px"><b style="font-weight:500;color:var(--green)">✓ รับทราบแล้ว:</b> ${ack.map(shortName).join(', ')||'-'}</div>
-        <div style="font-size:12px;margin-top:3px"><b style="font-weight:500;color:var(--amber)">⏳ ยังไม่รับทราบ:</b> ${pend.map(shortName).join(', ')||'ครบทุกคนแล้ว 🎉'}</div>`:`<div class="muted" style="font-size:11px">* เฉพาะผู้ประกาศ / หัวหน้า / ผู้บริหาร เห็นรายชื่อ</div>`}
+      ${!ack.length?'<span class="muted" style="font-size:12px">ยังไม่มีใครรับทราบ</span>':''}
+      ${canSee?`${knownAck.length?avStack(knownAck):''}<details style="margin-top:6px;font-size:12px"><summary style="cursor:pointer">ดูรายชื่อและสถานะรับทราบ</summary>
+        <div style="max-height:160px;overflow:auto;margin-top:4px;overflow-wrap:anywhere">
+          <div><b style="color:var(--green)">รับทราบแล้ว ${ack.length} คน</b> · ${annAcknowledgementNames(ack,'–')}</div>
+          <div style="margin-top:4px"><b style="color:var(--amber)">ยังไม่รับทราบ ${pend.length} คน</b> · ${annAcknowledgementNames(pend,'–')}</div>
+        </div></details>`:''}
     </div>
     <div class="field"><label>ตอบกลับประกาศ (${(a.comments||[]).length})</label>
       <div style="display:flex;gap:6px;margin-bottom:8px"><input class="fin" id="annCmt_${a.id}" placeholder="เขียนตอบกลับ..." style="flex:1" onkeydown="if(event.key==='Enter')addAnnComment('${a.id}')"><button class="tbtn" title="พูด" onclick="voiceDictate('annCmt_${a.id}')">🎤</button><button class="tbtn primary" onclick="addAnnComment('${a.id}')">ส่ง</button></div>
-      ${(a.comments||[]).map(cm=>`<div class="logline"><span class="mini" style="background:${u(cm.who).c}">${u(cm.who).s}</span><div><b style="font-weight:500;font-size:12px">${shortName(cm.who)}</b> <span class="muted" style="font-size:11px">· ${cm.time}</span><div style="font-size:12.5px">${cm.text}</div></div></div>`).join('')||'<div class="muted" style="font-size:12px">ยังไม่มีการตอบกลับ</div>'}
+      ${(a.comments||[]).map(cm=>`<div class="logline"><span class="mini" style="background:${u(cm.who).c}">${u(cm.who).s}</span><div><b style="font-weight:500;font-size:12px">${esc(annPersonName(cm.who)||'ผู้ตอบกลับ')}</b> <span class="muted" style="font-size:11px">· ${cm.time}</span><div style="font-size:12.5px">${annHtml(cm.text)}</div></div></div>`).join('')||'<div class="muted" style="font-size:12px">ยังไม่มีการตอบกลับ</div>'}
     </div>
   </div>`);
 }
-function openAnnHistory(id){const a=ANN.find(x=>x.id===id);if(!a)return;const items=a.history||[];showModal(`<div class="modal-h"><div><h3>🕘 ประวัติการแก้ไข</h3><div class="muted" style="font-size:11.5px">${esc(a.title)} · เวอร์ชันปัจจุบัน ${a.revision||1}</div></div><button class="x" onclick="openAnn('${a.id}')">×</button></div><div class="pad">${items.length?items.map((h,i)=>`<div class="card pad" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><b>แก้ไขโดย ${esc(shortName(h.who))}</b><span class="muted" style="font-size:11px">${esc(h.time)}</span></div><div style="margin-top:6px;font-size:12px"><span class="pill" style="background:var(--amber)">แก้: ${(h.fields||[]).map(esc).join(', ')||'ข้อมูลประกาศ'}</span></div><details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:var(--blue-700)">ดูข้อมูลก่อนแก้ไข</summary><div style="margin-top:8px"><b>${esc(h.title)}</b><div class="v" style="margin-top:5px;font-size:12.5px;line-height:1.6">${annHtml(h.body)}</div></div></details></div>`).join(''):'<div class="muted">ยังไม่มีประวัติการแก้ไข</div>'}</div>`);}
+function openAnnHistory(id){const a=ANN.find(x=>x.id===id);if(!a)return;const items=a.history||[];showModal(`<div class="modal-h"><div><h3>🕘 ประวัติการแก้ไข</h3><div class="muted" style="font-size:11.5px">${esc(a.title)} · เวอร์ชันปัจจุบัน ${a.revision||1}</div></div><button class="x" onclick="openAnn('${a.id}')">×</button></div><div class="pad">${items.length?items.map((h,i)=>`<div class="card pad" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><b>แก้ไขโดย ${esc(annPersonName(h.who)||'ผู้แก้ไข')}</b><span class="muted" style="font-size:11px">${esc(h.time)}</span></div><div style="margin-top:6px;font-size:12px"><span class="pill" style="background:var(--amber)">แก้: ${(h.fields||[]).map(esc).join(', ')||'ข้อมูลประกาศ'}</span></div><details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:var(--blue-700)">ดูข้อมูลก่อนแก้ไข</summary><div style="margin-top:8px"><b>${esc(h.title)}</b><div class="v" style="margin-top:5px;font-size:12.5px;line-height:1.6">${annHtml(h.body)}</div></div></details></div>`).join(''):'<div class="muted">ยังไม่มีประวัติการแก้ไข</div>'}</div>`);}
 async function addAnnComment(id){const a=ANN.find(x=>x.id===id);const v=normSp(val('annCmt_'+id));if(!v)return;
   if(CLOUD&&a.dbId){try{const r=await SB.from('announcement_comments').insert({announcement_id:a.dbId,author_id:ACCESS_PROFILE.id,body:v});if(r.error)throw r.error;}catch(e){toast('ตอบกลับไม่สำเร็จ · '+(e.message||e),'info');return;}}
   a.comments=a.comments||[];a.comments.push({who:me(),text:v,time:'เมื่อสักครู่'});
@@ -293,14 +311,14 @@ async function postAnn(editId=''){const t=normSp(val('annT')),editing=editId?ANN
   if(!t){toast('กรุณาใส่หัวข้อประกาศ','info');return;}
   if(editId&&(!editing||!canManageAnnouncement(editing))){toast('แก้ไขได้เฉพาะผู้สร้างหรือผู้ดูแลระบบ','info');return;}
   const sel=[...PICK];const all=(!sel.length||sel.length>=ASSIGNABLE.length),targetIds=all?[...ASSIGNABLE]:sel;
-  const audience=all?(canAdminAccess()?'ทั้งบริษัท':'ทุกคนในแผนกที่จัดการ'):sel.map(shortName).join(', ');
+  const audience=all?(canAdminAccess()?'ทั้งบริษัท':'ทุกคนในแผนกที่จัดการ'):'ผู้รับ '+targetIds.length+' คน';
   const from=val('annFrom')||TODAY_ISO,until=val('annUntil')||'';
   const payload={p_title:t,p_body:normSp(val('annB')),p_starts_on:from,p_ends_on:until||null,p_pinned:document.getElementById('annPin').checked,p_recipients:targetIds};
   if(CLOUD){try{const r=editing?await SB.rpc('update_announcement',{p_announcement:editing.dbId,...payload}):await SB.rpc('post_announcement',payload);if(r.error)throw r.error;await cloudLoadAnnouncements();}catch(e){toast((editing?'แก้ไข':'โพสต์')+'ประกาศไม่สำเร็จ · '+(e.message||e),'info');return;}}
   else if(editing){editing.history=editing.history||[];editing.history.unshift({no:editing.revision||1,who:me(),time:'เมื่อสักครู่',fields:['ข้อมูลประกาศ'],title:editing.title,body:editing.body,from:editing.from,until:editing.until,pin:editing.pin,audienceIds:[...(editing.audienceIds||[])]});Object.assign(editing,{pin:payload.p_pinned,title:t,body:payload.p_body,audience,from,until,audienceIds:targetIds,revision:(editing.revision||1)+1,updatedTime:'เมื่อสักครู่'});editing.acks=[];}
   else ANN.unshift({id:nextAnnId(),who:me(),pin:payload.p_pinned,title:t,body:payload.p_body,time:'เมื่อสักครู่',audience,from,until,audienceIds:targetIds,acks:[],comments:[]});
   logFeed(editing?'✏️':'📢','#eef2ff',`<b>${shortName(me())}</b> ${editing?'แก้ไข':'ประกาศ'}: ${esc(t)} → ${esc(audience)}`);
-  closeModal();toast(editing?'บันทึกการแก้ไขแล้ว':'โพสต์ประกาศ & แจ้งเตือนถึง '+(all?'ทั้งบริษัท':sel.length+' คน'));go('ann');}
+  closeModal();toast(editing?'บันทึกการแก้ไขแล้ว':'โพสต์ประกาศ & แจ้งเตือนถึง '+audience);go('ann');}
 function confirmDeleteAnn(id){const a=ANN.find(x=>x.id===id);if(!a||!canManageAnnouncement(a)){toast('ลบได้เฉพาะผู้สร้างหรือผู้ดูแลระบบ','info');return;}showModal(`<div class="modal-h"><div><h3>ยืนยันลบประกาศ</h3><div class="muted" style="font-size:11.5px">การลบไม่สามารถย้อนกลับได้</div></div><button class="x" onclick="closeModal()">×</button></div><div class="pad"><div class="ai-note"><b>${esc(a.title)}</b><br>รายชื่อผู้รับ สถานะรับทราบ และความคิดเห็นของประกาศนี้จะถูกลบด้วย</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="tbtn" onclick="openAnn('${a.id}')">ยกเลิก</button><button class="tbtn danger" id="deleteAnnBtn" onclick="deleteAnn('${a.id}')">ลบประกาศ</button></div></div>`);}
 async function deleteAnn(id){const a=ANN.find(x=>x.id===id);if(!a||!canManageAnnouncement(a)){toast('ลบได้เฉพาะผู้สร้างหรือผู้ดูแลระบบ','info');return;}const button=document.getElementById('deleteAnnBtn');if(button){button.disabled=true;button.textContent='กำลังลบ…';}if(CLOUD){try{const r=await SB.rpc('delete_announcement',{p_announcement:a.dbId});if(r.error)throw r.error;await cloudLoadAnnouncements();}catch(e){toast('ลบประกาศไม่สำเร็จ · '+(e.message||e),'info');if(button){button.disabled=false;button.textContent='ลบประกาศ';}return;}}else{const index=ANN.indexOf(a);if(index>=0)ANN.splice(index,1);}logFeed('🗑','#fff1f2',`<b>${shortName(me())}</b> ลบประกาศ: ${esc(a.title)}`);closeModal();toast('ลบประกาศแล้ว');go('ann');}
 
