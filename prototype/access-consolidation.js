@@ -29,7 +29,7 @@
   }
 
   function accountRegistryStatus(row){
-    const profile=(ACCESS_USERS||[]).find(item=>item.id===row.profile_id)||{};
+    const profile=(ACCESS_USERS||[]).find(item=>item.id===row.profile_id)||row.profile||{};
     if(profile.active===false)return'inactive';
     if(row.must_change_password===true)return'pending';
     return'active';
@@ -51,8 +51,8 @@
 
   function accountRegistryMatches(row){
     const state=accountRegistryStatus(row);
-    if(!ACCOUNT_DIRECTORY_STATUS)return true;
-    if(ACCOUNT_DIRECTORY_STATUS==='enabled')return state!=='inactive';
+    if(state==='inactive')return false;
+    if(!ACCOUNT_DIRECTORY_STATUS||ACCOUNT_DIRECTORY_STATUS==='enabled')return true;
     if(ACCOUNT_DIRECTORY_STATUS==='missing_email')return !isRealAccountEmail(row.contact_email);
     return state===ACCOUNT_DIRECTORY_STATUS;
   }
@@ -66,20 +66,21 @@
     const filters=document.querySelector('.account-filters');
     if(filters&&!document.getElementById('account-table-status')){
       const label=document.createElement('label');label.textContent='สถานะบัญชี';
-      label.innerHTML+=`<select class="fin" id="account-table-status"><option value="">ทุกสถานะ</option><option value="enabled">เปิดใช้งานในระบบ</option><option value="active">พร้อมเข้าสู่ระบบ</option><option value="pending">รอตั้งรหัส</option><option value="inactive">ปิดใช้งาน</option><option value="missing_email">ยังไม่มีอีเมลจริง</option></select>`;
+      label.innerHTML+=`<select class="fin" id="account-table-status"><option value="">ทุกสถานะ</option><option value="enabled">เปิดใช้งานในระบบ</option><option value="active">พร้อมเข้าสู่ระบบ</option><option value="pending">รอตั้งรหัส</option><option value="missing_email">ยังไม่มีอีเมลจริง</option></select>`;
       filters.append(label);const select=document.getElementById('account-table-status');select.value=ACCOUNT_DIRECTORY_STATUS;select.onchange=event=>{ACCOUNT_DIRECTORY_STATUS=event.target.value;renderAccountRegistrySummary();renderAccountDirectory();};
     }
   };
 
   function renderAccountRegistrySummary(){
     const host=document.querySelector('.account-summary');if(!host)return;
-    const counts={all:ACCOUNT_REGISTRY.length,enabled:0,active:0,pending:0,inactive:0,missing_email:0};
-    for(const row of ACCOUNT_REGISTRY){const state=accountRegistryStatus(row);if(state==='inactive')counts.inactive++;else counts.enabled++;if(state==='active')counts.active++;if(state!=='inactive'&&row.must_change_password===true)counts.pending++;if(!isRealAccountEmail(row.contact_email))counts.missing_email++;}
-    const cards=[['','all','บัญชีทั้งหมด'],['enabled','enabled','เปิดใช้งาน'],['active','active','พร้อมเข้าสู่ระบบ'],['pending','pending','รอตั้งรหัส'],['inactive','inactive','ปิดใช้งาน'],['missing_email','missing_email','ยังไม่มีอีเมลจริง']];
+    const activeRegistry=ACCOUNT_REGISTRY.filter(row=>accountRegistryStatus(row)!=='inactive');
+    const counts={all:activeRegistry.length,active:0,pending:0,missing_email:0};
+    for(const row of activeRegistry){if(accountRegistryStatus(row)==='active')counts.active++;if(row.must_change_password===true)counts.pending++;if(!isRealAccountEmail(row.contact_email))counts.missing_email++;}
+    const cards=[['','all','บัญชีเปิดใช้งาน'],['active','active','พร้อมเข้าสู่ระบบ'],['pending','pending','รอตั้งรหัส'],['missing_email','missing_email','ยังไม่มีอีเมลจริง']];
     host.innerHTML=cards.map(([filter,key,label])=>`<button type="button" class="account-summary-card ${ACCOUNT_DIRECTORY_STATUS===filter?'active':''}" onclick="setAccountDirectoryStatus('${filter}')"><b>${counts[key]}</b><span>${label}</span></button>`).join('');
     let readiness=document.getElementById('account-department-readiness');
     if(!readiness){readiness=document.createElement('section');readiness.id='account-department-readiness';readiness.className='account-department-readiness';host.after(readiness);}
-    const profileIds=new Set(ACCOUNT_REGISTRY.map(row=>row.profile_id));
+    const profileIds=new Set(activeRegistry.map(row=>row.profile_id));
     const byDept=new Map(DEPTS.map(dept=>[dept.code,0]));
     for(const row of ACCESS_USER_DEPTS||[])if(profileIds.has(row.profile_id)&&byDept.has(row.department_code))byDept.set(row.department_code,byDept.get(row.department_code)+1);
     readiness.innerHTML=`<div class="account-readiness-head"><div><b>ความพร้อมบัญชีครบ 14 แผนก</b><span>คลิกเพื่อกรองรายชื่อ · แผนกที่ยังไม่มีบัญชีจะแสดงเป็น 0</span></div><button type="button" class="tbtn sm" onclick="exportPendingAccountActivation()">ส่งออกรายชื่อรอตั้งรหัส</button></div><div class="account-readiness-grid">${DEPTS.map(dept=>`<button type="button" class="${byDept.get(dept.code)?'':'missing'}" onclick="setAccountDepartmentFilter('${dept.code}')"><span>${esc(dept.name)}</span><b>${byDept.get(dept.code)||0}</b></button>`).join('')}</div>`;
