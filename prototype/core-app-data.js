@@ -44,7 +44,26 @@ const USERS = {
   c:{n:'มิ้น',s:'ม',c:'#7a53e0'}, d:{n:'โบ๊ท',s:'บ',c:'#0b7a75'},
   e:{n:'จู',s:'จ',c:'#e2445c'}, f:{n:'เก่ง',s:'ก',c:'#2f8fe6'},
 };
+let WORK_PROFILE_DIRECTORY=new Map();
+const inactiveWorkLabel='บัญชีปิดใช้งาน';
+function workPersonNameKey(name){
+  return String(name||'').normalize('NFKC').replace(/\s*\([^()]*\)\s*$/u,'').replace(/\s+/gu,'').toLowerCase();
+}
+function inactiveWorkPerson(id,name,department){
+  const profile=WORK_PROFILE_DIRECTORY.get(id);
+  if(profile)return profile.active===false;
+  if(id||!name||!department)return false;
+  const key=workPersonNameKey(name);
+  let inactive=false;
+  for(const person of WORK_PROFILE_DIRECTORY.values()){
+    if(!person.department_codes.includes(department)||workPersonNameKey(person.display_name)!==key)continue;
+    if(person.active)return false;
+    inactive=true;
+  }
+  return inactive;
+}
 const u = id => {
+  if(inactiveWorkPerson(id))return {n:inactiveWorkLabel,s:'–',c:'#64748b'};
   if(USERS[id])return USERS[id];
   const name=String(id||'ยังไม่ระบุ').trim()||'ยังไม่ระบุ';
   return {n:name,s:Array.from(name)[0]?.toUpperCase()||'?',c:'#64748b'};

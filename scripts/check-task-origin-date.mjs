@@ -23,8 +23,8 @@ assert.match(views,/function boardTaskStatus\(t\)/,'board derives the visible st
 assert.match(views,/คุณส่งแล้ว · รออีก/,'a completed assignee sees why the parent task remains open');
 assert.match(views,/t\?\._source==='activity'\|\|t\?\._source==='task'/,'assigned tasks keep their real recipients instead of replacing them with the creator');
 assert.match(cloud,/visible_task_creator_directory/,'task creators outside the assignee directory still resolve by name');
-assert.match(cloud,/directoryProfiles\.filter\(p=>p\.active!==false\)/,'inactive profiles stay out of assignment lists');
-assert.match(cloud,/directoryProfiles\.forEach/,'inactive historical names remain resolvable');
+assert.match(cloud,/directoryProfiles\.filter\(p=>p\.active===true\)/,'inactive profiles stay out of assignment lists');
+assert.match(cloud,/directoryProfiles\.forEach/,'historical account IDs still have directory metadata');
 assert.match(data,/function bangkokDateISO/,'timestamps use the organization calendar date');
 assert.match(cloud,/start=bangkokDateISO\(row\.start_at\),due=bangkokDateISO\(row\.due_at\)/,'task dates do not shift one day in UTC');
 assert.match(shell,/source_system:'company_hub'/,'new native tasks record provenance');

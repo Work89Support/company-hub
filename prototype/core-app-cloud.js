@@ -99,6 +99,7 @@ function closeModal(force=false){
   ACTIVE_TASK_MODAL_ID='';overlay.classList.remove('show');queueMicrotask(showNewAnnouncementPopup);return true;
 }
 function taskCreatorInfo(t){
+  if(inactiveWorkPerson(t?.creator||t?._payload?.created_by?.profile_id))return {name:inactiveWorkLabel,position:'',department:''};
   const snapshot=t?._payload?.created_by||{},id=t?.creator||snapshot.profile_id||'',profile=TASK_CREATOR_DIRECTORY.get(id)||TASK_PROFILES.find(p=>p.id===id)||ACCESS_USERS.find?.(p=>p.id===id)||(ACCESS_PROFILE?.id===id?ACCESS_PROFILE:null);
   const uuid=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(id)),name=profile?.display_name||snapshot.display_name||(!uuid&&id?shortName(id):'ไม่พบชื่อบัญชีผู้มอบหมาย');
   return {name,department:profile?.department_code||snapshot.department_code||'',position:profile?.position_title||snapshot.position_title||'',resolved:!!(profile?.display_name||snapshot.display_name||(!uuid&&id))};
@@ -450,7 +451,7 @@ async function cloudLoadTasks(){
     if(people.error)throw people.error;if(workspaces.error)throw workspaces.error;if(workspaceFiles.error)throw workspaceFiles.error;if(taskCreators.error)throw taskCreators.error;
     const directory=new Map((profiles.data||[]).map(p=>[p.id,{...p,department_codes:[p.department_code]}]));
     for(const p of people.data||[]){const existing=directory.get(p.id)||{...p,active:true,department_codes:[]};existing.department_codes=[...new Set([...existing.department_codes,p.department_code])];directory.set(p.id,existing);}
-    const directoryProfiles=[...directory.values()];TASK_PROFILES.push(...directoryProfiles.filter(p=>p.active!==false));
+    const directoryProfiles=[...directory.values()];WORK_PROFILE_DIRECTORY=directory;TASK_PROFILES.push(...directoryProfiles.filter(p=>p.active===true));
     (taskCreators.data||[]).forEach(p=>TASK_CREATOR_DIRECTORY.set(p.id,p));
     directoryProfiles.forEach((p,i)=>{const name=p.display_name||p.email||'ผู้ใช้',colors=['#2563eb','#0f766e','#7c3aed','#c2410c','#be185d','#0369a1'];USERS[p.id]={n:name,s:name.slice(0,1).toUpperCase(),c:colors[i%colors.length]};});
     ASSIGNABLE=TASK_PROFILES.filter(p=>canAdminAccess()||(p.department_codes||[p.department_code]).some(d=>MANAGE_DEPTS.includes(d))||p.id===ACCESS_PROFILE?.id).map(p=>p.id);

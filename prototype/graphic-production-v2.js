@@ -55,8 +55,13 @@
     return AUTH_DB_ROLE==='staff'&&currentDept()==='GRAPHIC'?'mine':'all';
   }
   gpJobPeople=function(job){
-    const memberNames=gpJobMemberRows(job.id).map(m=>gpProfileName(m.profile_id||m.linked_profile_id)||m.full_name||m.username),selectedNames=gpJobAssigneeIds(job).map(gpProfileName),direct=gpProfileName(job.assignee_id);
-    const names=[direct,job.assignee_name,...selectedNames,...memberNames].flatMap(x=>String(x||'').split(',')).map(x=>x.trim()).filter(Boolean);
+    const memberNames=gpJobMemberRows(job.id).flatMap(m=>{
+      const id=m.profile_id||m.linked_profile_id,name=gpProfileName(id)||m.full_name||m.username;
+      return inactiveWorkPerson(id,name,'GRAPHIC')?[]:[name];
+    });
+    const selectedNames=gpJobAssigneeIds(job).filter(id=>!inactiveWorkPerson(id)).map(gpProfileName);
+    const sourceNames=String(job.assignee_name||'').split(',').map(name=>name.trim());
+    const names=[...selectedNames,...memberNames,...sourceNames].filter(name=>name&&!inactiveWorkPerson(null,name,'GRAPHIC'));
     return [...new Set(names)];
   };
   gpMatchesGlobal=function(job){

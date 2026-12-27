@@ -41,15 +41,16 @@ function activityPersonHours(row){
   const sessions=activityWorkSessionRows(row),assignments=activityAssignmentRows(row);
   if(!sessions.length)return activityAssigneeLabels(row).map(label=>[label,activityCountedDuration(row)]);
   const names=new Map(assignments.filter(item=>item.profile_id).map(item=>[item.profile_id,item.display_name||item.source_name]));
-  return [...sessions.reduce((map,item)=>{const label=names.get(item.profile_id)||'ไม่ระบุผู้ทำ';return map.set(label,(map.get(label)||0)+Number(item.duration_minutes||0)/60);},new Map())];
+  return [...sessions.reduce((map,item)=>{const label=inactiveWorkPerson(item.profile_id)?inactiveWorkLabel:(names.get(item.profile_id)||'ไม่ระบุผู้ทำ');return map.set(label,(map.get(label)||0)+Number(item.duration_minutes||0)/60);},new Map())];
 }
 function activityAssignmentRows(row){return Array.isArray(row?.activity_assignees)?row.activity_assignees:[];}
 function activityAttachmentRows(row){return Array.isArray(row?.activity_files)?row.activity_files:[];}
 function activityAssigneeLabels(row){
   const assignments=activityAssignmentRows(row);
   if(assignments.some(a=>a.assignment_type==='department'))return ['ทุกคนในแผนก '+deptName(row.department_code)];
-  const labels=[...new Set(assignments.map(a=>String(a.display_name||a.source_name||'').trim()).filter(Boolean))];
-  return labels.length?labels:[String(row.employee_name||'ไม่ระบุ').trim()||'ไม่ระบุ'];
+  const label=(id,name)=>inactiveWorkPerson(id,name,row.department_code)?inactiveWorkLabel:String(name||'').trim();
+  const labels=[...new Set(assignments.map(a=>label(a.profile_id,a.display_name||a.source_name)).filter(Boolean))];
+  return labels.length?labels:[label(row.employee_id,row.employee_name)||'ไม่ระบุ'];
 }
 function activityOwnerLabel(row){return activityAssigneeLabels(row).join(', ');}
 function activityHasResolvedAssignment(row){
@@ -109,7 +110,7 @@ function activityVisibleRows(){
     &&(!ACTIVITY_FILTER.flag||r.time_flag===ACTIVITY_FILTER.flag)
     &&(!ACTIVITY_FILTER.quality||(ACTIVITY_FILTER.quality==='review'?activityReviewFlags(r).length>0:activityQualityFlags(r).includes(ACTIVITY_FILTER.quality)))
     &&activityMatchesDateRange(r,ACTIVITY_FILTER.from,ACTIVITY_FILTER.to)
-    &&(!q||[activityOwnerLabel(r),r.employee_name,r.activity,r.category,r.department_label,r.worksite,r.operational_issue,r.result_note].some(v=>String(v||'').toLowerCase().includes(q))));
+    &&(!q||[activityOwnerLabel(r),r.activity,r.category,r.department_label,r.worksite,r.operational_issue,r.result_note].some(v=>String(v||'').toLowerCase().includes(q))));
 }
 function activitySet(key,value){ACTIVITY_FILTER[key]=value;if(key==='from'||key==='to')ACTIVITY_RANGE_MODE='custom';ACTIVITY_PAGE=1;RENDER.activity();}
 function activityClear(){ACTIVITY_RANGE_MODE='all';ACTIVITY_FILTER={department:'',status:'',query:'',flag:'',quality:'',from:'',to:''};ACTIVITY_PAGE=1;RENDER.activity();}
@@ -197,14 +198,14 @@ RENDER.activity=function(){
   const rows=activityVisibleRows();
   const departments=[...new Map(ACTIVITY_ROWS.map(r=>[r.department_code,r.department_label||deptName(r.department_code)])).entries()].sort((a,b)=>a[1].localeCompare(b[1],'th'));
   const statuses=[...new Set(ACTIVITY_ROWS.map(r=>r.status).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'th'));
-  const people=new Set(rows.flatMap(activityAssigneeLabels)).size;
+  const people=new Set(rows.flatMap(activityAssigneeLabels).filter(label=>label!==inactiveWorkLabel)).size;
   const hours=rows.reduce((sum,r)=>sum+activityCountedDuration(r),0);
   const completed=rows.filter(r=>/Completed|เสร็จ/i.test(r.status)).length;
   const flagged=rows.filter(r=>r.time_flag!=='ok').length;
   const qualityRows=rows.filter(r=>activityReviewFlags(r).length>0).length;
   const flagCounts=rows.reduce((o,r)=>(o[r.time_flag]=(o[r.time_flag]||0)+1,o),{});
   const byDepartment=[...rows.reduce((m,r)=>m.set(r.department_label||deptName(r.department_code),(m.get(r.department_label||deptName(r.department_code))||0)+1),new Map())].map(([label,v])=>({label:esc(label),v})).sort((a,b)=>b.v-a.v);
-  const byPerson=[...rows.reduce((m,r)=>{for(const [key,hours] of activityPersonHours(r))m.set(key,(m.get(key)||0)+hours);return m;},new Map())].map(([label,v])=>({label:esc(label),v:Number(v.toFixed(1))})).sort((a,b)=>b.v-a.v).slice(0,8);
+  const byPerson=[...rows.reduce((m,r)=>{for(const [key,hours] of activityPersonHours(r))if(key!==inactiveWorkLabel)m.set(key,(m.get(key)||0)+hours);return m;},new Map())].map(([label,v])=>({label:esc(label),v:Number(v.toFixed(1))})).sort((a,b)=>b.v-a.v).slice(0,8);
   const byCategory=[...rows.reduce((m,r)=>{const key=r.category||'ไม่ระบุ';return m.set(key,(m.get(key)||0)+1);},new Map())].map(([label,v])=>({label:esc(label),v})).sort((a,b)=>b.v-a.v).slice(0,8);
   const byStatus=[...rows.reduce((m,r)=>{const key=r.status||'ไม่ระบุ';return m.set(key,(m.get(key)||0)+1);},new Map())].map(([label,v])=>({label:esc(label),v})).sort((a,b)=>b.v-a.v);
   const pages=Math.max(1,Math.ceil(rows.length/ACTIVITY_PAGE_SIZE));

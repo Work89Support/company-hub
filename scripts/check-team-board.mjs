@@ -10,7 +10,8 @@ const ctx={document,main,NAV:{},NAVGROUPS:[{items:[]}],ROLE_ALLOW:{staff:[]},SIM
  boardAllWork:()=>data.filter(w=>visible.includes(w.dept)),GRAPHIC_JOBS:[{id:'g1',assignee_id:'u1',assignee_name:'ชื่อเก่า'}],gpJobMemberRows:()=>[{linked_profile_id:'u1',full_name:'ชื่อเก่า'},{full_name:'บุคคลสอง'}],
  STATUS:{todo:{t:'รอทำ'},doing:{t:'กำลังทำ'}},esc,crumb:()=>'',boardSourceLabel:w=>w._source,activityDateLabel:x=>x,shortName:x=>x,
  ACTIVITY_ROWS:[{id:1}],entryCanEdit:()=>true,openActivityEntry:id=>{opened=['activity',id];},openBoardActivity:id=>{opened=['read',id];},openGraphicJob:id=>{opened=['graphic',id];},openProblem:id=>{opened=['issue',id];},openTask:id=>{opened=['task',id];}};
-vm.createContext(ctx);vm.runInContext(fs.readFileSync(new URL('../prototype/team-board.js',import.meta.url),'utf8'),ctx);
+const source=fs.readFileSync(new URL('../prototype/core-app-data.js',import.meta.url),'utf8');
+vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('let WORK_PROFILE_DIRECTORY'),source.indexOf('const u =')),ctx);vm.runInContext(fs.readFileSync(new URL('../prototype/team-board.js',import.meta.url),'utf8'),ctx);
 ctx.RENDER.teamBoard();assert.equal(main.querySelectorAll('.team-work-column').length,3,'linked and legacy identities stay separate');assert.equal(main.querySelectorAll('img').length,0);
 assert.equal(main.querySelectorAll('.team-work-card').length,32,'large groups paginate');main.querySelector('[data-team-more]').click();assert.equal(main.querySelectorAll('.team-work-card').length,33);
 main.querySelector('[data-team-id="1"]').click();assert.deepEqual(opened,['activity',1]);
@@ -20,4 +21,18 @@ select('team-dept','FIN');assert.equal(main.querySelectorAll('.team-work-card').
 select('team-dept','GRAPHIC');assert.equal(main.querySelectorAll('.team-work-column').length,2,'linked Trello assignee deduplicates');assert.ok(main.textContent.includes('1 งาน'),'multi-assignee total is unique');main.querySelector('.team-work-card').click();assert.deepEqual(opened,['graphic','g1']);
 select('team-group','status');assert.equal(main.querySelectorAll('.team-work-card').length,1);
 visible=['FIN'];await ctx.loadActivities();assert.equal(document.getElementById('team-dept').value,'FIN','revoked department selection is reset');assert.equal(main.querySelectorAll('.team-work-card').length,1);
+visible=['CRM'];
+data=[];
+data.push(activity(4,'CRM','มล WFH (ลูกค้าสัมพันธ์)','left'));
+data.push(activity(5,'CRM','มลWFH'));
+data.push(activity(6,'CRM','ชื่อเก่าในงานร่วม','left'));
+data.at(-1).sourceRow.activity_assignees=[{profile_id:'left',display_name:'มล WFH'},{profile_id:'u1',display_name:'ชื่อใหม่'}];
+ctx.activityAssignmentRows=row=>row.activity_assignees||[];
+vm.runInContext("WORK_PROFILE_DIRECTORY.set('left',{active:false,display_name:'มล WFH (ลูกค้าสัมพันธ์)',department_codes:['CRM']})",ctx);
+ctx.RENDER.teamBoard();
+assert.ok(!document.getElementById('team-person').textContent.includes('มล WFH'));
+assert.ok(!main.querySelector('.team-work-board').textContent.includes('มล'));
+assert.equal(main.querySelectorAll('[data-team-id="6"]').length,1,'other assignee remains on shared work');
+assert.ok(main.querySelector('[data-team-id="4"]'),'work remains accessible after the account is disabled');
+assert.ok(main.querySelector('[data-team-id="5"]'),'imported work remains accessible without exposing the legacy employee name');
 console.log('PASS team board: separate legacy/account identities, current names, permissions, source routing, multi-assignee totals, pagination and escaped text');await window.happyDOM.close();
