@@ -93,6 +93,14 @@ assert.deepEqual(history,{
  draftGood:false,
 },'KPI history keeps scores, scorecards and approved ranges separate');
 
+const novemberTeam=vm.runInContext("adminKpiRoundTeam(" + JSON.stringify({
+ period_start:'2026-11-01',
+ status:'locked',
+ evaluatee_id:'former-worker',
+ evaluator_note:['รายละเอียดจากไฟล์ KPI พฤศจิกายน.xlsx','ชีต X8 KPI ADMIN · คอลัมน์ J · ชื่อในไฟล์ ตัวอย่าง · กะ X8','ระบุแหล่งที่มาของผลย้อนหลัง'].join('\n'),
+}) + ")",ui);
+assert.equal(novemberTeam,'X8','a locked November import retains its source team for a former worker');
+
 const rounds=JSON.parse(vm.runInContext(`
  ADMIN_KPI_STATE.scorecards=[{code:'staff',position_group:'staff'},{code:'lead',position_group:'lead'}];
  const people=[{id:'a',position_title:'หัวหน้า'},{id:'b',position_title:'พนักงาน'},{id:'c',position_title:'พนักงาน'}];

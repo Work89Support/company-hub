@@ -286,6 +286,10 @@ function adminKpiMonthLabel(month){
  return new Intl.DateTimeFormat('th-TH',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'));
 }
 function adminKpiRoundTeam(e){
+ if(e.period_start==='2026-11-01'&&e.status==='locked'){
+  const source=String(e.evaluator_note||'').match(/^รายละเอียดจากไฟล์ [^\n]+\.xlsx\nชีต [^\n]* · กะ (X1|X5|X8)$/m);
+  if(source)return source[1];
+ }
  const source=e.period_start==='2026-10-01'&&e.status==='locked'
   ? String(e.evaluator_note||'').match(/รายละเอียดจากไฟล์ KPI ADMIN ประจำเดือน ตุลาคม\.xlsx\n[^\n]* · กะ (X1|X5|X8)(?=\n|$)/)
   : null;
